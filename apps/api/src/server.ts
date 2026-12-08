@@ -3753,8 +3753,8 @@ app.delete("/api/patients", async (request, reply) => {
   if (!request.actor.authenticated) {
     return unauthorized(reply);
   }
-  if (!hasCapability(request.actor, "patient:delete")) {
-    return deny(reply, "patient:delete");
+  if (!hasCapability(request.actor, "patient:delete_all")) {
+    return deny(reply, "patient:delete_all");
   }
 
   const patientsToDelete = await prisma.patient.findMany({

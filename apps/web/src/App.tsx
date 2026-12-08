@@ -4506,6 +4506,7 @@ export default function App() {
     currentRole !== "DOCTOR" && currentRole !== "SONOGRAPHER";
   const canEditPatientRecords = allowedActions.includes("patient:write");
   const canDeletePatients = allowedActions.includes("patient:delete");
+  const canDeleteAllPatients = allowedActions.includes("patient:delete_all");
   const [orderSearchQuery, setOrderSearchQuery] = useState("");
   const [selectedOrderStatus, setSelectedOrderStatus] = useState<
     "ALL" | string
@@ -8549,7 +8550,7 @@ export default function App() {
             ordered tests, imaging history, reports, and billing status.
           </p>
         </div>
-        {canDeletePatients ? (
+        {canDeleteAllPatients ? (
           <div className="inline-actions">
             <button
               type="button"
@@ -8869,7 +8870,7 @@ export default function App() {
                   : "No allergies or medical history recorded yet."}
               </p>
               <div className="inline-actions">
-                {canDeletePatients ? (
+                {canEditPatientRecords ? (
                   <button
                     type="button"
                     className="ghost-action small"
@@ -8880,7 +8881,7 @@ export default function App() {
                     {isEditingPatientRecord ? "Close editor" : "Edit record"}
                   </button>
                 ) : null}
-                {canEditPatientRecords ? (
+                {canDeletePatients ? (
                   <button
                     type="button"
                     className="ghost-action small"

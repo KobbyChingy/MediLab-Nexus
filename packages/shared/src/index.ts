@@ -1404,6 +1404,7 @@ export type BootstrapPayload = {
 export type Capability =
   | "patient:write"
   | "patient:delete"
+  | "patient:delete_all"
   | "report:view"
   | "order:write"
   | "report:write"
@@ -1425,9 +1426,11 @@ export const roleCapabilities: Record<
 > = {
   RECEPTION: [
     "patient:write",
+    "patient:delete",
     "report:view",
     "order:write",
     "service:view",
+    "service:manage",
     "finance:manage",
     "settings:view",
     "notify:queue",
@@ -1492,6 +1495,7 @@ export const roleCapabilities: Record<
   ADMIN: [
     "patient:write",
     "patient:delete",
+    "patient:delete_all",
     "order:write",
     "report:view",
     "report:write",
