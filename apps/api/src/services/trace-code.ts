@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@medilab/db";
 
 type NameParts = {
@@ -101,5 +102,6 @@ export function buildAccessionNumber() {
 
 export function buildSampleLabel(traceCode: string, department: string) {
   const date = new Date().toLocaleDateString("en-GB");
-  return `${traceCode} - ${department} - ${date}`;
+  const suffix = randomUUID().replaceAll("-", "").slice(0, 8).toUpperCase();
+  return `${traceCode} - ${department} - ${date} - ${suffix}`;
 }

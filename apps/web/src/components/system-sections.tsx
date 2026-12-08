@@ -1364,6 +1364,7 @@ export function SystemSettingsSection(props: {
   canManageBackups: boolean;
   canManageIntegrations: boolean;
   handleBackupCreate: () => void;
+  handleBackupVerify: () => void;
   handleBackupExport: () => void;
   handleBackupImport: ChangeEventHandler<HTMLInputElement>;
   handleBackupImportPrompt: () => void;
@@ -1402,6 +1403,7 @@ export function SystemSettingsSection(props: {
     canManageBackups,
     canManageIntegrations,
     handleBackupCreate,
+    handleBackupVerify,
     handleBackupExport,
     handleBackupImport,
     handleBackupImportPrompt,
@@ -1756,6 +1758,14 @@ export function SystemSettingsSection(props: {
             <span>Pending dispatches</span>
             <strong>{syncStatus.pending}</strong>
           </div>
+          <div className="metric-mini audit-log-metric audit-match-metric">
+            <span>Scheduled backups</span>
+            <strong>
+              {syncStatus.backupStorageConfigured
+                ? `Every ${syncStatus.backupIntervalHours}h`
+                : "Storage not configured"}
+            </strong>
+          </div>
         </div>
         <div className="system-action-row admin-table-actions settings-action-stack">
           <input
@@ -1788,6 +1798,14 @@ export function SystemSettingsSection(props: {
             disabled={!canManageBackups}
           >
             Import backup
+          </button>
+          <button
+            type="button"
+            className="ghost-action settings-wide-action"
+            onClick={handleBackupVerify}
+            disabled={!canManageBackups || !selectedBackupId}
+          >
+            Verify backup
           </button>
           <button
             type="button"

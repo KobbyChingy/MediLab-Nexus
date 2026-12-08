@@ -58,7 +58,9 @@ import {
   userRoles,
 } from "@medilab/shared";
 import { Suspense, lazy, startTransition, useEffect, useMemo, useRef, useState } from "react";
+import QRCode from "qrcode";
 import logoSrc from "./assets/medilab-nexus-logo.svg";
+import { SpecimenBarcodeScanner } from "./components/specimen-barcode-scanner";
 import {
   fallbackAdminOverview,
   fallbackBootstrap,
@@ -1256,6 +1258,8 @@ const emptySyncStatus: IntegrationDispatchStatusPayload = {
   lastAttemptAt: null,
   integrationConfigured: false,
   notificationGatewayConfigured: false,
+  backupStorageConfigured: false,
+  backupIntervalHours: 24,
   mode: "standalone",
   worker: {
     enabled: true,
@@ -2960,6 +2964,7 @@ export default function App() {
   const [selectedPatientReferralDoctorId, setSelectedPatientReferralDoctorId] =
     useState("");
   const [selectedSampleId, setSelectedSampleId] = useState("");
+  const [scannedSample, setScannedSample] = useState<SampleRecord | null>(null);
   const [selectedBackupId, setSelectedBackupId] = useState("");
   const [statusText, setStatusText] = useState("Ready to connect");
   const [patientForm, setPatientForm] = useState<PatientIntakeFormState>({
@@ -4363,6 +4368,8 @@ export default function App() {
     [],
   );
   const [sampleSearchQuery, setSampleSearchQuery] = useState("");
+  const [sampleScanValue, setSampleScanValue] = useState("");
+  const [sampleCameraOpen, setSampleCameraOpen] = useState(false);
   const [selectedSampleStatus, setSelectedSampleStatus] = useState<
     "ALL" | SampleRecord["status"]
   >("ALL");
@@ -4405,10 +4412,11 @@ export default function App() {
   );
   const selectedSample = useMemo(
     () =>
+      (scannedSample?.id === selectedSampleId ? scannedSample : null) ??
       workflow.samples.find((sample) => sample.id === selectedSampleId) ??
       workflow.samples[0] ??
       null,
-    [selectedSampleId, workflow.samples],
+    [scannedSample, selectedSampleId, workflow.samples],
   );
   useEffect(() => {
     if (!selectedSampleId && workflow.samples[0]) {
@@ -5339,6 +5347,45 @@ export default function App() {
   ).length;
   const dashboardReportsReviewCount = selectedDateWorkflow.reports.filter(
     (report) => report.status === "IN_REVIEW",
+  ).length;
+  const signedTurnaroundDurations = selectedDateWorkflow.reports.flatMap(
+    (report) => {
+      if (!report.signedAt) {
+        return [];
+      }
+      const order = selectedDateWorkflow.orders.find(
+        (entry) => entry.id === report.orderId,
+      );
+      if (!order) {
+        return [];
+      }
+      const elapsedMinutes =
+        (new Date(report.signedAt).getTime() -
+          new Date(order.createdAt).getTime()) /
+        60_000;
+      return Number.isFinite(elapsedMinutes) && elapsedMinutes >= 0
+        ? [elapsedMinutes]
+        : [];
+    },
+  );
+  const dashboardAverageTurnaroundMinutes = signedTurnaroundDurations.length
+    ? Math.round(
+        signedTurnaroundDurations.reduce((total, value) => total + value, 0) /
+          signedTurnaroundDurations.length,
+      )
+    : null;
+  const dashboardOverdueOrderCount = selectedDateWorkflow.orders.filter(
+    (order) => {
+      if (!order.expectedTatMinutes) {
+        return false;
+      }
+      const hasSignedReport = selectedDateWorkflow.reports.some(
+        (report) => report.orderId === order.id && report.signedAt,
+      );
+      const elapsedMinutes =
+        (Date.now() - new Date(order.createdAt).getTime()) / 60_000;
+      return !hasSignedReport && elapsedMinutes > order.expectedTatMinutes;
+    },
   ).length;
   const dashboardReadyReportsCount = selectedDateWorkflow.reports.filter(
     (report) => ["APPROVED", "RELEASED"].includes(report.status),
@@ -6398,13 +6445,17 @@ export default function App() {
     }
 
     try {
-      await requestJson<SampleRecord>(`/samples/${selectedSample.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          ...sampleForm,
-          collectedBy: sampleForm.collectedBy.trim() || actorName,
-        } satisfies SampleUpdateInput),
-      });
+      const updatedSample = await requestJson<SampleRecord>(
+        `/samples/${selectedSample.id}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            ...sampleForm,
+            collectedBy: sampleForm.collectedBy.trim() || actorName,
+          } satisfies SampleUpdateInput),
+        },
+      );
+      setScannedSample(updatedSample);
       await loadOperationalData();
       setStatusText(
         `${selectedSample.traceLabel} moved to ${formatStatusLabel(sampleForm.status)}`,
@@ -6414,6 +6465,79 @@ export default function App() {
         error instanceof Error
           ? error.message
           : "Specimen update failed. Retry when the server is available.",
+      );
+    }
+  }
+
+  async function selectSampleByBarcode(value: string) {
+    const label = value.trim();
+    if (!label) {
+      return;
+    }
+
+    try {
+      const sample = await requestJson<SampleRecord>(
+        `/samples/by-label?label=${encodeURIComponent(label)}`,
+      );
+      setScannedSample(sample);
+      setSelectedSampleId(sample.id);
+      setStatusText(`Opened specimen ${sample.traceLabel}`);
+    } catch (error) {
+      setStatusText(
+        error instanceof Error
+          ? error.message
+          : `No specimen matches barcode "${label}"`,
+      );
+    }
+  }
+
+  function handleSampleBarcodeSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!sampleScanValue.trim()) {
+      return;
+    }
+    selectSampleByBarcode(sampleScanValue);
+    setSampleScanValue("");
+  }
+
+  async function handlePrintSpecimenLabel() {
+    if (!selectedSample) {
+      setStatusText("Choose a specimen before printing its barcode label");
+      return;
+    }
+
+    const labelWindow = window.open("", "_blank");
+    if (!labelWindow) {
+      setStatusText("Allow popups to print the specimen label");
+      return;
+    }
+
+    try {
+      const qrCode = await QRCode.toDataURL(selectedSample.traceLabel, {
+        errorCorrectionLevel: "M",
+        margin: 1,
+        width: 220,
+      });
+      labelWindow.document.open();
+      labelWindow.document.write(`<!doctype html>
+        <html><head><title>Specimen label</title><style>
+          @page { size: 50mm 35mm; margin: 2mm; }
+          body { font-family: Arial, sans-serif; text-align: center; color: #000; }
+          img { width: 23mm; height: 23mm; }
+          p { font-size: 8pt; margin: 1mm 0 0; overflow-wrap: anywhere; }
+        </style></head><body>
+          <img src="${qrCode}" alt="Specimen barcode" />
+          <p>${escapeHtml(selectedSample.traceLabel)}</p>
+          <script>window.addEventListener("load", () => window.print(), { once: true });</script>
+        </body></html>`);
+      labelWindow.document.close();
+      setStatusText(`Printing specimen label for ${selectedSample.traceLabel}`);
+    } catch (error) {
+      labelWindow.close();
+      setStatusText(
+        error instanceof Error
+          ? error.message
+          : "Specimen barcode label could not be generated",
       );
     }
   }
@@ -7983,6 +8107,31 @@ export default function App() {
     }
   }
 
+  async function handleBackupVerify() {
+    if (!selectedBackupId) {
+      setStatusText("Select a backup snapshot first");
+      return;
+    }
+
+    try {
+      const verification = await requestJson<{
+        label: string;
+        collectionCounts: Record<string, number>;
+      }>(`/admin/backups/${selectedBackupId}/verify`, { method: "POST" });
+      const recordCount = Object.values(verification.collectionCounts).reduce(
+        (total, count) => total + count,
+        0,
+      );
+      setStatusText(
+        `Backup verified: ${verification.label} (${recordCount} records checked)`,
+      );
+    } catch (error) {
+      setStatusText(
+        error instanceof Error ? error.message : "Backup verification failed",
+      );
+    }
+  }
+
   function handleBackupImportPrompt() {
     backupImportInputRef.current?.click();
   }
@@ -8394,6 +8543,18 @@ export default function App() {
               <div>
                 <span>In review</span>
                 <strong>{dashboardReportsReviewCount}</strong>
+              </div>
+              <div>
+                <span>Avg. turnaround</span>
+                <strong>
+                  {dashboardAverageTurnaroundMinutes === null
+                    ? "—"
+                    : formatTurnaroundMinutes(dashboardAverageTurnaroundMinutes)}
+                </strong>
+              </div>
+              <div>
+                <span>Overdue orders</span>
+                <strong>{dashboardOverdueOrderCount}</strong>
               </div>
             </div>
             <p>Keep typed lab reports and scan interpretations moving toward final release.</p>
@@ -10129,6 +10290,13 @@ export default function App() {
                   {selectedSample.patientTraceCode} · {selectedSample.specimenType}
                 </strong>
                 <p className="muted-copy">{selectedSample.traceLabel}</p>
+                <button
+                  type="button"
+                  className="ghost-action small"
+                  onClick={() => void handlePrintSpecimenLabel()}
+                >
+                  Print barcode label
+                </button>
               </div>
               <small className={`status-pill tone-${getSampleTone(selectedSample.status)}`}>
                 {formatStatusLabel(selectedSample.status)}
@@ -10235,6 +10403,27 @@ export default function App() {
           </div>
         </div>
         <div className="audit-log-toolbar">
+          <form className="inline-actions" onSubmit={handleSampleBarcodeSubmit}>
+            <label className="audit-log-search">
+              <span>Scan specimen barcode</span>
+              <input
+                autoComplete="off"
+                value={sampleScanValue}
+                onChange={(event) => setSampleScanValue(event.target.value)}
+                placeholder="Scan or enter specimen label"
+              />
+            </label>
+            <button type="submit" className="primary-action small">
+              Find specimen
+            </button>
+            <button
+              type="button"
+              className="ghost-action small"
+              onClick={() => setSampleCameraOpen(true)}
+            >
+              Use camera
+            </button>
+          </form>
           <label className="audit-log-search">
             <span>Search specimens</span>
             <input
@@ -10384,6 +10573,11 @@ export default function App() {
           </div>
         </div>
       </article>
+      <SpecimenBarcodeScanner
+        open={sampleCameraOpen}
+        onClose={() => setSampleCameraOpen(false)}
+        onDetected={selectSampleByBarcode}
+      />
     </section>
   );
 
@@ -13658,6 +13852,7 @@ export default function App() {
       canManageBackups={canManageBackups}
       canManageIntegrations={canManageIntegrations}
       handleBackupCreate={handleBackupCreate}
+      handleBackupVerify={handleBackupVerify}
       handleBackupExport={handleBackupExport}
       handleBackupImport={handleBackupImport}
       handleBackupImportPrompt={handleBackupImportPrompt}

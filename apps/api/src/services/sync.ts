@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@medilab/db";
 import type { ActorContext } from "./security.js";
 import { recordAudit } from "./audit.js";
+import { isRemoteBackupConfigured } from "./backup.js";
 
 type DispatchAuditPayload = {
   processedEvents: number;
@@ -107,6 +108,11 @@ export async function getIntegrationDispatchStatus(prisma: PrismaClient) {
   const notificationGatewayConfigured = Boolean(
     process.env.MEDILAB_NOTIFICATION_WEBHOOK_URL,
   );
+  const backupStorageConfigured = isRemoteBackupConfigured();
+  const parsedBackupIntervalHours = Number.parseInt(
+    process.env.MEDILAB_AUTOMATIC_BACKUP_INTERVAL_HOURS ?? "24",
+    10,
+  );
   const worker = getIntegrationWorkerConfig();
   const lastAttemptAt =
     latestEvent?.lastAttemptAt?.toISOString() ??
@@ -126,6 +132,11 @@ export async function getIntegrationDispatchStatus(prisma: PrismaClient) {
     lastAttemptAt,
     integrationConfigured,
     notificationGatewayConfigured,
+    backupStorageConfigured,
+    backupIntervalHours:
+      Number.isInteger(parsedBackupIntervalHours) && parsedBackupIntervalHours > 0
+        ? parsedBackupIntervalHours
+        : 24,
     mode: integrationConfigured
       ? ("connected" as const)
       : ("standalone" as const),

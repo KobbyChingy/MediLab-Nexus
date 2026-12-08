@@ -4895,6 +4895,17 @@ input[type="checkbox"] {
   box-shadow: 0 24px 72px rgba(17, 24, 39, 0.28);
 }
 
+.specimen-camera-preview {
+  display: block;
+  width: 100%;
+  min-height: 240px;
+  max-height: min(60dvh, 520px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-muted);
+  object-fit: cover;
+}
+
 .patient-record-sheet-header,
 .patient-record-details,
 .patient-record-tab-content {

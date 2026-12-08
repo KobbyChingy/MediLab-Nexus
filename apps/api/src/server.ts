@@ -74,7 +74,6 @@ import {
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { recordAudit } from "./services/audit.js";
 import {
@@ -100,9 +99,16 @@ import {
 import {
   createEncryptedBackup,
   importEncryptedBackup,
+  isRemoteBackupConfigured,
+  readEncryptedBackup,
   restoreBackup,
+  verifyEncryptedBackup,
 } from "./services/backup.js";
 import { buildLeveyJenningsSeries, evaluateWestgard } from "./services/qc.js";
+import {
+  escalatePendingCriticalAlerts,
+  queueCriticalResultAlerts,
+} from "./services/critical-alerts.js";
 import {
   ensureReportPdf,
   renderPrintableFinanceAnalyticsHtml,
@@ -1198,6 +1204,55 @@ async function recordDispatchEvent(
   });
 }
 
+async function queuePatientReportReadyNotification(input: {
+  patientId: string;
+  traceCode: string;
+  phone: string;
+  consentAccepted: boolean;
+  accessionNumber: string;
+  actor: ActorContext;
+}) {
+  const recipient = input.phone.trim();
+  if (!input.consentAccepted || !recipient) {
+    return;
+  }
+
+  const message = `Your diagnostic report is ready for collection. Reference ${input.accessionNumber}. Please contact the clinic.`;
+  const existing = await prisma.notificationQueue.findFirst({
+    where: {
+      patientId: input.patientId,
+      recipient,
+      message,
+      status: { in: ["QUEUED", "SENT"] },
+    },
+    select: { id: true },
+  });
+  if (existing) {
+    return;
+  }
+
+  const notification = await prisma.notificationQueue.create({
+    data: {
+      patientId: input.patientId,
+      traceCode: input.traceCode,
+      channel: "SMS",
+      recipient,
+      message,
+      createdBy: input.actor.displayName,
+      status: "QUEUED",
+    },
+  });
+  await recordDispatchEvent("NotificationQueue", notification.id, notification);
+  await recordAudit(prisma, input.actor, {
+    action: "PATIENT_RESULT_NOTIFICATION_QUEUED",
+    entityType: "NotificationQueue",
+    entityId: notification.id,
+    traceCode: input.traceCode,
+    summary: `Result-ready notification queued for ${input.traceCode}`,
+    payload: { channel: "SMS", consentAccepted: true },
+  });
+}
+
 async function recordDeleteDispatchEvent(
   entityType: string,
   entityId: string,
@@ -1478,13 +1533,15 @@ async function buildAdminOverview(
     integrations: [
       {
         name: "Analyzer HL7/ASTM Bridge",
-        status: "Ready",
-        note: "Analyzer interface is ready for HL7 and ASTM result exchange.",
+        status: process.env.MEDILAB_INTEGRATION_ENDPOINT?.trim()
+          ? "Generic relay configured"
+          : "Requires device profile",
+        note: "A generic SyncEvent webhook can relay outbound events; analyzer-specific HL7 or ASTM ingestion requires a confirmed device profile.",
       },
       {
         name: "Ultrasound DICOM Store",
-        status: "Ready",
-        note: "DICOM retention is available for connected imaging workflows.",
+        status: "Requires PACS configuration",
+        note: "Live DICOM transfer is not configured. PACS vendor, endpoint, and supported DICOMweb or DIMSE workflow are still required.",
       },
       {
         name: "Finance Export Connector",
@@ -1493,8 +1550,17 @@ async function buildAdminOverview(
       },
       {
         name: "Notification Gateway",
-        status: "Queued",
-        note: "WhatsApp, SMS, and email notifications are retained until the gateway confirms dispatch.",
+        status: process.env.MEDILAB_NOTIFICATION_WEBHOOK_URL
+          ? "Configured"
+          : "Not configured",
+        note: "Consent-based result-ready messages stay queued until the notification gateway confirms dispatch.",
+      },
+      {
+        name: "Encrypted remote backups",
+        status: isRemoteBackupConfigured()
+          ? "Configured"
+          : "Needs storage configuration",
+        note: "Daily encrypted backups require S3-compatible remote storage; local hosted disk is not a durable backup target.",
       },
     ],
     aiFlags: [
@@ -4270,6 +4336,10 @@ app.get("/api/workflow", async (request, reply) => {
       payerMemberId: order.payerMemberId,
       payerAuthorizationCode: order.payerAuthorizationCode,
       createdAt: order.createdAt.toISOString(),
+      expectedTatMinutes: order.items.reduce(
+        (maximum, item) => Math.max(maximum, item.catalogItem.tatMinutes),
+        0,
+      ) || null,
       items: order.items.map(
         (item) => item.catalogNameSnapshot || item.catalogItem.name,
       ),
@@ -4496,6 +4566,10 @@ app.get("/api/workflow/by-date", async (request, reply) => {
       payerMemberId: order.payerMemberId,
       payerAuthorizationCode: order.payerAuthorizationCode,
       createdAt: order.createdAt.toISOString(),
+      expectedTatMinutes: order.items.reduce(
+        (maximum, item) => Math.max(maximum, item.catalogItem.tatMinutes),
+        0,
+      ) || null,
       items: order.items.map(
         (item) => item.catalogNameSnapshot || item.catalogItem.name,
       ),
@@ -4557,6 +4631,43 @@ app.get("/api/workflow/by-date", async (request, reply) => {
       createdAt: payment.createdAt.toISOString(),
     })),
   };
+});
+
+app.get("/api/samples/by-label", async (request, reply) => {
+  if (!request.actor.authenticated) {
+    return unauthorized(reply);
+  }
+  if (!hasCapability(request.actor, "order:write")) {
+    return deny(reply, "order:write");
+  }
+
+  const { label } = request.query as { label?: string };
+  const normalizedLabel = label?.trim();
+  if (!normalizedLabel) {
+    return reply.code(400).send({ message: "Scan or enter a specimen label." });
+  }
+
+  const matches = await prisma.sample.findMany({
+    where: {
+      traceLabel: normalizedLabel,
+      patient: { facilityId: request.actor.facilityId },
+    },
+    include: { patient: true },
+    take: 2,
+  });
+  if (matches.length === 0) {
+    return reply.code(404).send({ message: "No specimen matches that barcode." });
+  }
+  if (matches.length > 1) {
+    return reply.code(409).send({
+      message: "This specimen label is duplicated. Select the specimen manually.",
+    });
+  }
+
+  const [sample] = matches;
+  return sample
+    ? serializeSample(sample)
+    : reply.code(404).send({ message: "Specimen not found." });
 });
 
 app.patch("/api/samples/:id", async (request, reply) => {
@@ -4739,6 +4850,18 @@ app.patch("/api/imaging/:id", async (request, reply) => {
     summary: `${updated.orderItem.catalogItem.name} updated to ${updated.appointmentStatus} for ${updated.orderItem.order.patient.traceCode}`,
     payload,
   });
+  if (updated.criticalFlag && !existing.criticalFlag) {
+    const patient = updated.orderItem.order.patient;
+    await queueCriticalResultAlerts(prisma, {
+      eventKey: `imaging-${updated.id}-${updated.updatedAt.getTime()}`,
+      title: updated.orderItem.catalogItem.name,
+      patientId: patient.id,
+      traceCode: patient.traceCode,
+      facilityId: patient.facilityId,
+      createdBy: request.actor.displayName,
+      createdByUsername: request.actor.username,
+    });
+  }
 
   return {
     id: updated.id,
@@ -4828,6 +4951,27 @@ app.post("/api/reports", async (request, reply) => {
     summary: `Report ${report.title} ${reportLifecycle.status.toLowerCase().replace(/_/gu, " ")} for ${order.patient.traceCode}`,
     payload,
   });
+  if (report.criticalFlag) {
+    await queueCriticalResultAlerts(prisma, {
+      eventKey: `report-${report.id}-${report.updatedAt.getTime()}`,
+      title: report.title,
+      patientId: order.patient.id,
+      traceCode: order.patient.traceCode,
+      facilityId: order.patient.facilityId,
+      createdBy: request.actor.displayName,
+      createdByUsername: request.actor.username,
+    });
+  }
+  if (reportLifecycle.signedAt) {
+    await queuePatientReportReadyNotification({
+      patientId: order.patient.id,
+      traceCode: order.patient.traceCode,
+      phone: order.patient.phone,
+      consentAccepted: order.patient.consentAccepted,
+      accessionNumber: order.accessionNumber,
+      actor: request.actor,
+    });
+  }
   return reply
     .code(201)
     .send(await prisma.report.findUniqueOrThrow({ where: { id: report.id } }));
@@ -5056,6 +5200,27 @@ app.put("/api/reports/:id", async (request, reply) => {
     summary: `Report ${updated.title} updated for ${existing.patient.traceCode}`,
     payload,
   });
+  if (payload.criticalFlag && !existing.criticalFlag) {
+    await queueCriticalResultAlerts(prisma, {
+      eventKey: `report-${updated.id}-${updated.updatedAt.getTime()}`,
+      title: updated.title,
+      patientId: existing.patient.id,
+      traceCode: existing.patient.traceCode,
+      facilityId: existing.patient.facilityId,
+      createdBy: request.actor.displayName,
+      createdByUsername: request.actor.username,
+    });
+  }
+  if (reportLifecycle.signedAt) {
+    await queuePatientReportReadyNotification({
+      patientId: existing.patient.id,
+      traceCode: existing.patient.traceCode,
+      phone: existing.patient.phone,
+      consentAccepted: existing.patient.consentAccepted,
+      accessionNumber: existing.order.accessionNumber,
+      actor: request.actor,
+    });
+  }
 
   return reply.send(serializeSavedReport(updated));
 });
@@ -5089,6 +5254,7 @@ app.patch("/api/reports/:id/status", async (request, reply) => {
     where: { id },
     include: {
       patient: true,
+      order: true,
     },
   });
 
@@ -5152,6 +5318,16 @@ app.patch("/api/reports/:id/status", async (request, reply) => {
     summary: `Report ${existing.title} ${reportLifecycle.status.toLowerCase().replace(/_/gu, " ")} for ${existing.patient.traceCode}`,
     payload,
   });
+  if (reportLifecycle.signedAt) {
+    await queuePatientReportReadyNotification({
+      patientId: existing.patient.id,
+      traceCode: existing.patient.traceCode,
+      phone: existing.patient.phone,
+      consentAccepted: existing.patient.consentAccepted,
+      accessionNumber: existing.order.accessionNumber,
+      actor: request.actor,
+    });
+  }
 
   return reply.send(updated);
 });
@@ -5640,6 +5816,7 @@ app.get(
       return unauthorized(reply);
     }
 
+    await escalatePendingCriticalAlerts(prisma);
     const alerts = await prisma.notificationQueue.findMany({
       where: {
         status: "QUEUED",
@@ -5718,6 +5895,26 @@ app.post("/api/admin/backups/import", async (request, reply) => {
   return reply.code(201).send(snapshot);
 });
 
+app.post("/api/admin/backups/:id/verify", async (request, reply) => {
+  if (!request.actor.authenticated) {
+    return unauthorized(reply);
+  }
+  if (!hasCapability(request.actor, "backup:manage")) {
+    return deny(reply, "backup:manage");
+  }
+
+  const { id } = request.params as { id: string };
+  const verification = await verifyEncryptedBackup(prisma, id);
+  await recordAudit(prisma, request.actor, {
+    action: "BACKUP_VERIFIED",
+    entityType: "BackupSnapshot",
+    entityId: id,
+    summary: `Encrypted backup ${verification.label} verified`,
+    payload: verification.collectionCounts,
+  });
+  return reply.send(verification);
+});
+
 app.get("/api/admin/backups/:id/download", async (request, reply) => {
   if (!request.actor.authenticated) {
     return unauthorized(reply);
@@ -5730,7 +5927,7 @@ app.get("/api/admin/backups/:id/download", async (request, reply) => {
   const snapshot = await prisma.backupSnapshot.findUniqueOrThrow({
     where: { id },
   });
-  const encryptedPayload = await readFile(snapshot.filePath, "utf8");
+  const encryptedPayload = await readEncryptedBackup(snapshot.filePath);
   const safeFileName = `${snapshot.label.replace(/"/gu, "")}.enc`;
 
   reply.header("content-type", "application/octet-stream");

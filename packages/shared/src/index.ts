@@ -1527,6 +1527,7 @@ export type WorkflowPayload = {
     payerMemberId: string | null;
     payerAuthorizationCode: string | null;
     createdAt: string;
+    expectedTatMinutes: number | null;
     items: string[];
     orderItems?: Array<{
       id: string;
@@ -1711,6 +1712,8 @@ export type IntegrationDispatchStatusPayload = {
   lastAttemptAt: string | null;
   integrationConfigured: boolean;
   notificationGatewayConfigured: boolean;
+  backupStorageConfigured: boolean;
+  backupIntervalHours: number;
   mode: "standalone" | "connected";
   worker: {
     enabled: boolean;

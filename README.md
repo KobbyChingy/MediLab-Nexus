@@ -35,6 +35,7 @@ Additional user documentation:
 - Test and imaging catalog with pricing and turnaround targets entered in days, hours, and minutes.
 - Patient intake that attaches the required service directly from the registration and records workflow.
 - Sample tracking and imaging appointment creation.
+- QR specimen labels with camera/USB-scanner lookup, critical-result escalation, and turnaround dashboard metrics.
 - Lab Reports and Scan Reports with a single report document editor for narrative reporting.
 - Local template import for report authoring, including `.docx`, PDF, HTML, and text-based templates.
 - Printable HTML report layouts and generated PDF artifacts for web-based release.
@@ -118,6 +119,13 @@ Recommended production settings:
 - `MEDILAB_SESSION_COOKIE_DOMAIN`: optional cookie domain for shared subdomain deployments.
 - `MEDILAB_SESSION_COOKIE_SECURE`: set to `true` behind HTTPS.
 - `MEDILAB_SESSION_COOKIE_SAMESITE`: cookie same-site mode, typically `Lax`.
+- `MEDILAB_BACKUP_S3_*`: S3-compatible remote storage for encrypted scheduled backups. Cloudflare R2 is a suitable low-cost option for Render deployments; keep access keys in deployment secrets, not source control.
+- `MEDILAB_AUTOMATIC_BACKUP_INTERVAL_HOURS`: scheduled backup cadence (default 24 hours). The worker creates a backup in remote storage when the last remote snapshot is older than this interval.
+- `MEDILAB_CRITICAL_ALERT_ESCALATION_MINUTES`: minutes without acknowledgment before an open critical-result alert is escalated (default 15).
+
+Remote scheduled backups require all S3 endpoint, bucket, region, access key, and secret key settings. Render free services can sleep, so the worker may only catch up on its next wake; use an always-on worker or an external scheduled trigger for a strict backup window. The Settings page can verify snapshot checksum, decryption, and collection shape; a restore drill should be performed against a separate staging database.
+
+Analyzer and imaging connections are not live until the analyzer vendor/protocol and PACS endpoint are known. The existing generic event relay is outbound only; it is not an HL7/ASTM result parser or a DICOM transfer service.
 - `MEDILAB_DISPATCH_WORKER_ENABLED`: enables the background dispatch loop for the current process.
 - `MEDILAB_DISPATCH_INTERVAL_MS`: background integration worker interval in milliseconds.
 - `MEDILAB_DISPATCH_BATCH_SIZE`: maximum number of outbound records processed per worker cycle.
@@ -239,7 +247,8 @@ Use the Supabase direct connection string for Prisma schema push and management 
 - `MEDILAB_TRUST_PROXY=true`
 - `MEDILAB_SESSION_COOKIE_SECURE=true`
 - `MEDILAB_SESSION_COOKIE_SAMESITE=Lax`
-- `MEDILAB_DISPATCH_WORKER_ENABLED=false`
+- `MEDILAB_DISPATCH_WORKER_ENABLED=true`
+- Configure `MEDILAB_BACKUP_S3_*` deployment secrets to activate scheduled remote backups; they remain inactive until storage is configured.
 
 ### Optional alternative
 

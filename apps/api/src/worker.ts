@@ -6,6 +6,11 @@ import {
   hasIntegrationDispatchTargets,
   runIntegrationDispatchCycle,
 } from "./services/sync.js";
+import {
+  createScheduledBackupIfDue,
+  isRemoteBackupConfigured,
+} from "./services/backup.js";
+import { escalatePendingCriticalAlerts } from "./services/critical-alerts.js";
 
 const workerConfig = getIntegrationWorkerConfig();
 const intervalMs = workerConfig.intervalMs;
@@ -21,6 +26,32 @@ const actor = buildActorContext({
 
 let stopping = false;
 let cycleRunning = false;
+let lastBackupCheckAt = 0;
+let lastCriticalAlertCheckAt = 0;
+let backupConfigurationWarningLogged = false;
+let integrationConfigurationWarningLogged = false;
+
+async function runScheduledBackupCheck() {
+  if (Date.now() - lastBackupCheckAt < 60 * 60_000) {
+    return;
+  }
+  lastBackupCheckAt = Date.now();
+
+  if (!isRemoteBackupConfigured()) {
+    if (!backupConfigurationWarningLogged) {
+      console.warn(
+        "[medilab-worker] Scheduled backups require configured S3-compatible remote storage.",
+      );
+      backupConfigurationWarningLogged = true;
+    }
+    return;
+  }
+
+  const backup = await createScheduledBackupIfDue(prisma, actor);
+  if (backup) {
+    console.log(`[medilab-worker] encrypted remote backup created=${backup.label}`);
+  }
+}
 
 async function runCycleOnce() {
   if (stopping || cycleRunning) {
@@ -31,15 +62,32 @@ async function runCycleOnce() {
     return;
   }
 
-  if (!hasIntegrationDispatchTargets()) {
-    console.log(
-      "[medilab-worker] No integration targets configured; worker idle.",
-    );
-    return;
-  }
-
   cycleRunning = true;
   try {
+    try {
+      await runScheduledBackupCheck();
+    } catch (error) {
+      console.error("[medilab-worker] Scheduled backup check failed", error);
+    }
+    if (Date.now() - lastCriticalAlertCheckAt >= 60_000) {
+      lastCriticalAlertCheckAt = Date.now();
+      try {
+        await escalatePendingCriticalAlerts(prisma);
+      } catch (error) {
+        console.error("[medilab-worker] Critical alert escalation failed", error);
+      }
+    }
+
+    if (!hasIntegrationDispatchTargets()) {
+      if (!integrationConfigurationWarningLogged) {
+        console.log(
+          "[medilab-worker] No integration targets configured; outbound dispatch is idle.",
+        );
+        integrationConfigurationWarningLogged = true;
+      }
+      return;
+    }
+
     const result = await runIntegrationDispatchCycle(prisma, actor, batchSize);
     if (result.processedEvents > 0 || result.sentNotifications > 0) {
       console.log(

@@ -11,6 +11,7 @@
     "build": "npm run build -w @medilab/shared && npm run build -w @medilab/db && npm run build -w @medilab/api && npm run build -w @medilab/web && npm run build -w @medilab/desktop",
     "prepare:prod": "npm run db:generate && npm run db:push && npm run build",
     "start:prod": "npm run db:generate && concurrently -n api,worker \"npm run start -w @medilab/api\" \"npm run start:worker -w @medilab/api\"",
+    "start:hosted": "concurrently -n api,worker \"node apps/api/dist/server.js\" \"node apps/api/dist/worker.js\"",
     "typecheck": "npm run typecheck -w @medilab/shared && npm run typecheck -w @medilab/db && npm run typecheck -w @medilab/api && npm run typecheck -w @medilab/web && npm run typecheck -w @medilab/desktop",
     "desktop:build": "npm run build -w @medilab/desktop",
     "desktop:dist": "npm run dist -w @medilab/desktop",
