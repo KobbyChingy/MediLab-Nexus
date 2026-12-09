@@ -4469,6 +4469,13 @@ app.get("/api/workflow", async (request, reply) => {
       return {
         id: invoice.id,
         patientId: invoice.patientId,
+        patientName: [
+          invoice.patient.firstName,
+          invoice.patient.middleName,
+          invoice.patient.lastName,
+        ]
+          .filter(Boolean)
+          .join(" "),
         orderId: invoice.orderId,
         traceCode: invoice.patient.traceCode,
         accessionNumber: invoice.order.accessionNumber,

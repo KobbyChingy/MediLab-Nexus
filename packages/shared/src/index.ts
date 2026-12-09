@@ -1592,6 +1592,7 @@ export type WorkflowPayload = {
   invoices: Array<{
     id: string;
     patientId: string;
+    patientName: string;
     orderId: string;
     traceCode: string;
     accessionNumber: string;

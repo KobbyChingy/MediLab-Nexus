@@ -1517,6 +1517,45 @@ function buildAnalyticsQueryString(
   return params.toString();
 }
 
+function isWithinAnalyticsDateRange(
+  value: string,
+  range: FinanceAnalyticsPayload["range"],
+  customStartDate: string | null,
+  customEndDate: string | null,
+) {
+  const timestamp = new Date(value).getTime();
+  if (!Number.isFinite(timestamp)) {
+    return false;
+  }
+  if (range === "ALL") {
+    return true;
+  }
+
+  let start: Date | null = null;
+  let end: Date | null = null;
+  if (range === "CUSTOM") {
+    start = customStartDate ? new Date(customStartDate) : null;
+    end = customEndDate ? new Date(customEndDate) : null;
+  } else {
+    const today = new Date();
+    start = new Date(
+      Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()),
+    );
+    end = new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1);
+    if (range === "YESTERDAY") {
+      start.setUTCDate(start.getUTCDate() - 1);
+      end.setUTCDate(end.getUTCDate() - 1);
+    } else if (range === "7D") {
+      start.setUTCDate(start.getUTCDate() - 6);
+    } else if (range === "30D") {
+      start.setUTCDate(start.getUTCDate() - 29);
+    }
+  }
+
+  return (!start || timestamp >= start.getTime()) &&
+    (!end || timestamp <= end.getTime());
+}
+
 function splitTurnaroundMinutes(totalMinutes: number) {
   const safeTotal = Math.max(0, Math.trunc(totalMinutes));
   const tatDays = Math.floor(safeTotal / (24 * 60));
@@ -5244,9 +5283,22 @@ export default function App() {
     );
 
     return workflow.invoices.filter((invoice) =>
-      matchingOrderIds.has(invoice.orderId),
+      matchingOrderIds.has(invoice.orderId) &&
+      isWithinAnalyticsDateRange(
+        invoice.createdAt,
+        financeAnalytics.range,
+        financeAnalytics.customStartDate,
+        financeAnalytics.customEndDate,
+      ),
     );
-  }, [selectedAnalyticsStudy, workflow.invoices, workflow.orders]);
+  }, [
+    financeAnalytics.customEndDate,
+    financeAnalytics.customStartDate,
+    financeAnalytics.range,
+    selectedAnalyticsStudy,
+    workflow.invoices,
+    workflow.orders,
+  ]);
   const rankedStudyPerformance = useMemo(
     () =>
       [...filteredStudyPerformance].sort((left, right) => {
@@ -7031,6 +7083,92 @@ export default function App() {
     } catch {
       preview.close();
       setStatusText("Printable operations report is unavailable right now");
+    }
+  }
+
+  function handlePrintSelectedAnalyticsStudy() {
+    if (!selectedAnalyticsStudyEntry) {
+      return;
+    }
+
+    const preview = openPreviewWindow(
+      "Popup blocked. Allow popups to print the patient list.",
+      "Preparing service patient list",
+    );
+    if (!preview) {
+      return;
+    }
+
+    const uniquePatientCount = new Set(
+      selectedAnalyticsStudyInvoices.map((invoice) => invoice.patientId),
+    ).size;
+    const rows = selectedAnalyticsStudyInvoices
+      .map(
+        (invoice) => `
+          <tr>
+            <td>${escapeHtml(invoice.patientName || "Name not recorded")}</td>
+            <td>${escapeHtml(invoice.traceCode)}</td>
+            <td>${escapeHtml(invoice.accessionNumber)}</td>
+            <td>${escapeHtml(formatMoney(invoice.amountPaidCents))}</td>
+            <td>${escapeHtml(formatDate(invoice.createdAt))}</td>
+          </tr>`,
+      )
+      .join("");
+    const html = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>${escapeHtml(selectedAnalyticsStudyEntry.description)} patient list</title>
+    <style>
+      * { box-sizing: border-box; }
+      @page { size: A4 portrait; margin: 14mm; }
+      body { margin: 0; color: #111; font: 11pt Arial, sans-serif; }
+      .sheet { max-width: 1000px; margin: 0 auto; }
+      header { border-bottom: 1px solid #222; margin-bottom: 18px; padding-bottom: 12px; }
+      h1, p { margin: 0 0 8px; }
+      h1 { font-size: 20pt; }
+      .summary { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 16px 0; }
+      table { width: 100%; border-collapse: collapse; }
+      th, td { border: 1px solid #777; padding: 8px; text-align: left; }
+      th { background: #f0f0f0; }
+      tr { break-inside: avoid; page-break-inside: avoid; }
+      .print-button { margin-bottom: 16px; padding: 8px 14px; font: inherit; }
+      @media print { .print-button { display: none; } }
+    </style>
+  </head>
+  <body>
+    <main class="sheet">
+      <header>
+        <p>${escapeHtml(bootstrap.facility.name)}</p>
+        <h1>${escapeHtml(selectedAnalyticsStudyEntry.description)} - Patient List</h1>
+        <p>Reporting period: ${escapeHtml(analyticsRangeSummaryLabel)}</p>
+      </header>
+      <div class="summary">
+        <span>Invoices: ${selectedAnalyticsStudyInvoices.length}</span>
+        <span>Patients: ${uniquePatientCount}</span>
+        <span>Amount billed: ${escapeHtml(formatMoney(selectedAnalyticsStudyEntry.billedCents))}</span>
+        <span>Amount paid: ${escapeHtml(formatMoney(selectedAnalyticsStudyEntry.collectedCents))}</span>
+        <span>Outstanding: ${escapeHtml(formatMoney(selectedAnalyticsStudyEntry.outstandingCents))}</span>
+      </div>
+      <button class="print-button" type="button" onclick="window.print()">Print patient list</button>
+      <table>
+        <thead>
+          <tr><th>Patient name</th><th>Trace code</th><th>Accession</th><th>Invoice paid</th><th>Date</th></tr>
+        </thead>
+        <tbody>
+          ${rows || '<tr><td colspan="5">No invoices found for this service and period.</td></tr>'}
+        </tbody>
+      </table>
+    </main>
+  </body>
+</html>`;
+
+    if (writePreviewWindow(preview, html)) {
+      setStatusText(`Opened printable patient list for ${selectedAnalyticsStudyEntry.description}`);
+    } else {
+      preview.close();
+      setStatusText("Printable patient list could not be opened");
     }
   }
 
@@ -12569,13 +12707,23 @@ export default function App() {
                   {selectedAnalyticsStudyEntry.department} · {analyticsRangeSummaryLabel}
                 </p>
               </div>
-              <button
-                type="button"
-                className="ghost-action small"
-                onClick={() => setSelectedAnalyticsStudy("")}
-              >
-                Close
-              </button>
+              <div className="action-row">
+                <button
+                  type="button"
+                  className="ghost-action small"
+                  disabled={selectedAnalyticsStudyInvoices.length === 0}
+                  onClick={handlePrintSelectedAnalyticsStudy}
+                >
+                  Print patient list
+                </button>
+                <button
+                  type="button"
+                  className="ghost-action small"
+                  onClick={() => setSelectedAnalyticsStudy("")}
+                >
+                  Close
+                </button>
+              </div>
             </div>
             <div className="metric-cluster">
               <div className="metric-mini">
@@ -12609,7 +12757,8 @@ export default function App() {
                 selectedAnalyticsStudyInvoices.map((invoice) => (
                   <div key={invoice.id} className="list-row user-admin-row">
                     <div>
-                      <strong>{invoice.traceCode} · {invoice.accessionNumber}</strong>
+                      <strong>{invoice.patientName || "Name not recorded"}</strong>
+                      <span>{invoice.traceCode} · {invoice.accessionNumber}</span>
                       <span>Amount paid {formatMoney(invoice.amountPaidCents)}</span>
                       <small>
                         Referral {formatMoney(invoice.referralDueCents)} · {invoice.referralDoctorName || "No referral doctor or place recorded"}
