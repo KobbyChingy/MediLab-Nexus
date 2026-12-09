@@ -21,8 +21,7 @@ const reportPrintSettings = Object.freeze({
 });
 const brandSvgMarkup = `<svg width="120" height="120" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="bg" x1="18" y1="10" x2="104" y2="110" gradientUnits="userSpaceOnUse"><stop stop-color="#0F6BFF"/><stop offset="1" stop-color="#00C4B4"/></linearGradient><linearGradient id="rod" x1="44" y1="18" x2="82" y2="94" gradientUnits="userSpaceOnUse"><stop stop-color="#E7FBFF"/><stop offset="1" stop-color="#9ED7FF"/></linearGradient></defs><rect width="120" height="120" rx="28" fill="#0F172A"/><rect width="120" height="120" rx="28" fill="url(#bg)" fill-opacity="0.24"/><path d="M37 15C53 25 71 42 76 60C80 77 70 88 56 100" stroke="url(#bg)" stroke-width="8" stroke-linecap="round"/><path d="M83 15C67 25 49 42 44 60C40 77 50 88 64 100" stroke="#7CC6FF" stroke-width="8" stroke-linecap="round"/><path d="M45 30H75" stroke="url(#rod)" stroke-width="5" stroke-linecap="round"/><path d="M39 48H81" stroke="url(#rod)" stroke-width="5" stroke-linecap="round"/><path d="M39 70H81" stroke="url(#rod)" stroke-width="5" stroke-linecap="round"/><path d="M45 90H75" stroke="url(#rod)" stroke-width="5" stroke-linecap="round"/><circle cx="60" cy="60" r="10" fill="#F8FFFF" fill-opacity="0.96"/><path d="M60 53V67" stroke="#0F6BFF" stroke-width="4" stroke-linecap="round"/><path d="M53 60H67" stroke="#0F6BFF" stroke-width="4" stroke-linecap="round"/></svg>`;
 const brandSvgDataUri = `data:image/svg+xml;utf8,${encodeURIComponent(brandSvgMarkup)}`;
-const developerCredit = "Software developed by OmniWeave Softwares.";
-const developerTagline = "Weaving Digital Solutions for Africa.";
+const developerCredit = "Software developed by Fordix Technologies.";
 
 type FacilityProfile = {
   name: string;
@@ -250,7 +249,7 @@ function getFacilityContactLine(facility: FacilityProfile) {
 }
 
 function getDeveloperCreditLine() {
-  return `${developerCredit} ${developerTagline}`;
+  return developerCredit;
 }
 
 function getPrintTypographyCss(facility: FacilityProfile) {
@@ -1298,7 +1297,7 @@ export async function renderPrintableReceiptHtml(
         <div class="signature-row"><span>Signature: <span class="signature-line"></span></span><span>Receipt date: ${escapeHtml(receiptDate)}</span></div>
         <footer class="receipt-footer">
           <span>Collect results with trace code ${escapeHtml(traceCode)}</span>
-          <span>Developed by OmniWeave Softwares</span>
+          <span>Developed by Fordix Technologies</span>
         </footer>
         <div class="cut-line">- - - - - - - - - - - - - - - - - - - - - - - cut here - - - - - - - - - - - - - - - - - - - -</div>
       </article>

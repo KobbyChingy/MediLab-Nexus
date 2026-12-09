@@ -13935,7 +13935,7 @@ export default function App() {
                 </div>
                 <div className="login-support-card">
                   <div className="login-support-note">
-                    <small>Powered by OmniWeave Softwares. Administrator access can add the remaining staff accounts after setup.</small>
+                    <small>Powered by Fordix Technologies. Administrator access can add the remaining staff accounts after setup.</small>
                   </div>
                 </div>
               </aside>
@@ -14073,7 +14073,7 @@ export default function App() {
               <div className="login-support-card">
                 <div className="login-support-note">
                   <small>
-                    Powered by OmniWeave Softwares. Desktop installs open the hosted MediLab workspace, so the live
+                    Powered by Fordix Technologies. Desktop installs open the hosted MediLab workspace, so the live
                     deployment stays in sync across web and desktop.
                   </small>
                 </div>
@@ -14085,7 +14085,7 @@ export default function App() {
                   <div>
                     <strong>MediLab Nexus</strong>
                     <span>Diagnostic Operations Portal</span>
-                    <small>Powered by OmniWeave Softwares</small>
+                    <small>Powered by Fordix Technologies</small>
                   </div>
                 </div>
               <div>
@@ -14226,7 +14226,7 @@ export default function App() {
                 {visibleNavItems.find((item) => item.key === activeNav)?.label ??
                   "Workspace"}
               </span>
-              <small>Powered by OmniWeave Softwares</small>
+              <small>Powered by Fordix Technologies</small>
             </div>
           </div>
           <div className="search-shell">
@@ -14407,9 +14407,8 @@ export default function App() {
             <div className="developer-lockup sidebar-developer-lockup">
               <div className="developer-badge">Powered by</div>
               <div className="developer-copy compact">
-                <strong>OmniWeave Softwares</strong>
+                <strong>Fordix Technologies</strong>
                 <span>Technology partner for MediLab Nexus</span>
-                <small>Weaving Digital Solutions for Africa</small>
               </div>
             </div>
           </div>

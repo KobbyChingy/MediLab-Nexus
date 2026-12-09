@@ -88,7 +88,5 @@
     <path d="M469.2 130.4C469.2 114.2 480.8 103.4 497.2 103.4C513.5 103.4 524.8 114 524.8 130.6C524.8 132.1 524.7 133.6 524.4 135.2H487C488.8 141.1 493 143.9 499.1 143.9C504.1 143.9 508.3 142 511.9 138.6L521.9 148.6C516.8 154.2 509.1 157.3 498.4 157.3C480.8 157.3 469.2 146.6 469.2 130.4ZM507.8 125.5C506.8 119.7 503.2 116 497.2 116C491.4 116 487.8 119.6 486.6 125.5H507.8Z"/>
     <path d="M531.8 156V104.7H549.1V111.1C553.4 106.4 559.2 103.4 566.7 103.4C579.2 103.4 587 111.8 587 125.8V156H569.2V130.9C569.2 123.8 565.8 120.4 560.3 120.4C554.8 120.4 549.6 124 549.6 131.3V156H531.8Z"/>
   </g>
-  <text x="238" y="189" fill="#24499C" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="800">Weaving Digital Solutions for Africa</text>
-  <text x="650" y="116" fill="#0E224E" font-family="Segoe UI, Arial, sans-serif" font-size="32" font-weight="800">Developed by OmniWeave Softwares</text>
-  <text x="650" y="156" fill="#2A4B7C" font-family="Segoe UI, Arial, sans-serif" font-size="28" font-weight="500">Weaving digital solutions for Africa.</text>
+  <text x="650" y="116" fill="#0E224E" font-family="Segoe UI, Arial, sans-serif" font-size="32" font-weight="800">Fordix Technologies</text>
 </svg>

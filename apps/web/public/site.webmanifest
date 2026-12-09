@@ -1,7 +1,7 @@
 {
-  "name": "MediLab Nexus by OmniWeave Softwares",
-  "short_name": "MediLab Omni",
-  "description": "Offline-first medical laboratory and imaging workspace developed by OmniWeave Softwares.",
+  "name": "MediLab Nexus by Fordix Technologies",
+  "short_name": "MediLab Nexus",
+  "description": "Offline-first medical laboratory and imaging workspace developed by Fordix Technologies.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f8fafc",

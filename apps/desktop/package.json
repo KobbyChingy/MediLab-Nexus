@@ -3,7 +3,7 @@
   "version": "0.1.1",
   "private": true,
   "type": "module",
-  "author": "OmniWeave Softwares",
+  "author": "Fordix Technologies",
   "description": "Standalone desktop application for MediLab Nexus diagnostic workflows.",
   "main": "dist/main.js",
   "scripts": {
