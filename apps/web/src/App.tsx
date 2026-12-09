@@ -232,7 +232,6 @@ type IntakeOrderState = {
 };
 
 type IntakePaymentState = {
-  collectNow: boolean;
   amountCents: string;
   method: PaymentInput["method"];
   reference: string;
@@ -398,7 +397,7 @@ function buildPatientDraft(
     middleName: patient?.middleName ?? "",
     traceCode: patient?.traceCode ?? "",
     dateOfBirth: patient?.dateOfBirth ?? "",
-    gender: patient?.gender ?? "Female",
+    gender: patient?.gender ?? "",
     phone: patient?.phone ?? "",
     location: patient?.location ?? "",
     nhisId: patient?.nhisId ?? "",
@@ -2227,18 +2226,6 @@ function downloadBlobFile(blob: Blob, fileName: string) {
   window.URL.revokeObjectURL(objectUrl);
 }
 
-function initials(firstName: string, lastName: string) {
-  return `${firstName[0] ?? "P"}${lastName[0] ?? "T"}`.toUpperCase();
-}
-
-function buildLocalTraceCode(
-  firstName: string,
-  lastName: string,
-  sequence: number,
-) {
-  return `${initials(firstName, lastName)}${sequence}`;
-}
-
 function formatDate(value?: string | null) {
   return value ? new Date(value).toLocaleString() : "Not recorded";
 }
@@ -2995,6 +2982,8 @@ export default function App() {
   const [selectedImagingStudyId, setSelectedImagingStudyId] = useState("");
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
   const [registrationServiceQuery, setRegistrationServiceQuery] = useState("");
+  const [registrationServiceCategory, setRegistrationServiceCategory] =
+    useState<"ALL" | "ULTRASOUND" | "ECHO" | "LAB">("ALL");
   const [orderServiceQuery, setOrderServiceQuery] = useState("");
   const [registrationItemIds, setRegistrationItemIds] = useState<string[]>([]);
   const [patientReferralAmount, setPatientReferralAmount] = useState("");
@@ -3018,7 +3007,7 @@ export default function App() {
     referralDoctorId: "",
     referralName: "",
     consentAccepted: true,
-    gender: "Female",
+    gender: "",
     dateOfBirth: "",
   });
   const [intakeOrder, setIntakeOrder] = useState<IntakeOrderState>({
@@ -3034,11 +3023,12 @@ export default function App() {
     scheduledFor: "",
   });
   const [intakePayment, setIntakePayment] = useState<IntakePaymentState>({
-    collectNow: true,
     amountCents: "0",
     method: "CASH",
     reference: "",
   });
+  const [intakePaymentAmountInput, setIntakePaymentAmountInput] =
+    useState("0.00");
   const [orderForm, setOrderForm] = useState<OrderInput>({
     patientId: "",
     itemIds: [],
@@ -4317,13 +4307,6 @@ export default function App() {
     () => patients.find((patient) => patient.id === refundPatientId) ?? null,
     [patients, refundPatientId],
   );
-  const patientTracePreview = useMemo(() => {
-    const manualTraceCode = patientForm.traceCode.trim().toUpperCase();
-    return (
-      manualTraceCode ||
-      buildLocalTraceCode(patientForm.firstName, patientForm.lastName, 1214)
-    );
-  }, [patientForm.firstName, patientForm.lastName, patientForm.traceCode]);
   const sonographyIntakeCatalog = useMemo(() => {
     const scoreCatalogItem = (item: CatalogSeedItem) => {
       const modality = item.modality?.toLowerCase() ?? "";
@@ -4476,16 +4459,36 @@ export default function App() {
   }, [selectedSample]);
   const filteredRegistrationServices = useMemo(() => {
     const query = registrationServiceQuery.trim().toLowerCase();
-    if (!query) {
-      return sonographyIntakeCatalog;
-    }
+    return sonographyIntakeCatalog.filter((item) => {
+      const searchableValues = [
+        item.name,
+        item.code,
+        item.modality ?? "",
+        item.department,
+      ];
+      const matchesQuery =
+        !query ||
+        searchableValues.some((value) => value.toLowerCase().includes(query));
+      const serviceDescription =
+        `${item.name} ${item.modality ?? ""}`.toLowerCase();
+      const isEcho = /echo|echocardiograph|cardiac/u.test(serviceDescription);
+      const matchesCategory =
+        registrationServiceCategory === "ALL" ||
+        (registrationServiceCategory === "LAB" &&
+          (item.kind === "TEST" || item.department === "LAB")) ||
+        (registrationServiceCategory === "ECHO" && isEcho) ||
+        (registrationServiceCategory === "ULTRASOUND" &&
+          item.kind === "IMAGING" &&
+          !isEcho &&
+          /ultrasound|sonograph|doppler|usg/u.test(serviceDescription));
 
-    return sonographyIntakeCatalog.filter((item) =>
-      [item.name, item.code, item.modality ?? "", item.department].some(
-        (value) => value.toLowerCase().includes(query),
-      ),
-    );
-  }, [registrationServiceQuery, sonographyIntakeCatalog]);
+      return matchesQuery && matchesCategory;
+    });
+  }, [
+    registrationServiceCategory,
+    registrationServiceQuery,
+    sonographyIntakeCatalog,
+  ]);
   const filteredOrderServices = useMemo(() => {
     const query = orderServiceQuery.trim().toLowerCase();
     if (!query) {
@@ -4639,6 +4642,13 @@ export default function App() {
           registrationItemIds.includes(getCatalogSelectionValue(item)),
         )
         .reduce((sum, item) => sum + item.priceCents, 0),
+    [catalogOptions, registrationItemIds],
+  );
+  const selectedRegistrationServices = useMemo(
+    () =>
+      catalogOptions.filter((item) =>
+        registrationItemIds.includes(getCatalogSelectionValue(item)),
+      ),
     [catalogOptions, registrationItemIds],
   );
   const registrationDueCents = useMemo(
@@ -5519,11 +5529,16 @@ export default function App() {
   }, [activeNav, authSession, currentRole, portalHash]);
 
   useEffect(() => {
+    const amountCents =
+      intakePayment.method === "EMPLOYEE_DISCOUNT"
+        ? 0
+        : registrationDueCents;
     setIntakePayment((current) => ({
       ...current,
-      amountCents: String(registrationDueCents),
+      amountCents: String(amountCents),
     }));
-  }, [registrationDueCents]);
+    setIntakePaymentAmountInput(formatMoneyInput(amountCents));
+  }, [intakePayment.method, registrationDueCents]);
 
   async function handleLogin(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -5777,6 +5792,28 @@ export default function App() {
 
   async function handlePatientSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const submitAction =
+      submitter instanceof HTMLButtonElement ? submitter.value : "";
+    const shouldCollectPayment = [
+      "print-receipt",
+      "apply-discount",
+    ].includes(submitAction);
+    const shouldPrintReceipt = submitAction === "print-receipt";
+    const submittedPaymentCents =
+      parseMoneyInputToCents(intakePaymentAmountInput);
+
+    if (
+      shouldCollectPayment &&
+      intakePayment.method !== "EMPLOYEE_DISCOUNT" &&
+      (submittedPaymentCents === undefined ||
+        !Number.isFinite(submittedPaymentCents) ||
+        submittedPaymentCents <= 0)
+    ) {
+      setStatusText("Enter an amount received greater than zero");
+      return;
+    }
+
     const referralName = patientForm.referralName.trim();
     const referralAmountInput = patientReferralAmount.trim();
     const referralAmountCents = parseMoneyInputToCents(referralAmountInput);
@@ -5840,7 +5877,7 @@ export default function App() {
 
           if (
             canManageFinance &&
-            intakePayment.collectNow &&
+            shouldCollectPayment &&
             (intakePayment.method === "EMPLOYEE_DISCOUNT" ||
               Number(intakePayment.amountCents) > 0)
           ) {
@@ -5874,7 +5911,10 @@ export default function App() {
                 intakePayment.method === "EMPLOYEE_DISCOUNT"
                   ? `Patient ${created.traceCode} registered, service request added, and employee discount applied with zero amount paid`
                   : `Patient ${created.traceCode} registered, service request added, payment captured, and receipt generated`;
-              if (intakePayment.method !== "EMPLOYEE_DISCOUNT") {
+              if (
+                shouldPrintReceipt &&
+                intakePayment.method !== "EMPLOYEE_DISCOUNT"
+              ) {
                 await handlePreviewReceipt(paymentResponse.payment.id);
               }
             } catch (error) {
@@ -5883,7 +5923,10 @@ export default function App() {
                   ? `Patient ${created.traceCode} registered and service request added, but payment failed: ${error.message}`
                   : `Patient ${created.traceCode} registered and service request added, but payment could not be captured`;
             }
-          } else if (intakePayment.collectNow && !canManageFinance) {
+          } else if (
+            shouldCollectPayment &&
+            !canManageFinance
+          ) {
             statusMessage = `Patient ${created.traceCode} registered and service request added. Payment requires a finance-capable account.`;
           }
         } catch (error) {
@@ -5901,6 +5944,7 @@ export default function App() {
       setPatientReferralAmount("");
       setRegistrationItemIds([]);
       setRegistrationServiceQuery("");
+      setRegistrationServiceCategory("ALL");
       setIntakeOrder({
         orderedBy: "Front Desk",
         priority: "ROUTINE",
@@ -5914,11 +5958,11 @@ export default function App() {
         scheduledFor: "",
       });
       setIntakePayment({
-        collectNow: true,
         amountCents: "0",
         method: "CASH",
         reference: "",
       });
+      setIntakePaymentAmountInput("0.00");
       setStatusText(statusMessage);
     } catch (error) {
       setStatusText(
@@ -9539,65 +9583,19 @@ export default function App() {
   );
 
   const patientSection = showPatientIntakeTools ? (
-    <section className="content-grid">
+    <section className="patient-intake-screen">
       <article className="surface-card form-card workspace-feature-card">
-        <div className="section-head">
+        <div className="section-head patient-intake-heading">
           <div>
-            <p className="eyebrow">Front desk workflow</p>
-            <h2>Reception intake</h2>
-            <p>
-              Register the patient, assign a trace code when needed, attach
-              requested services, collect payment, and open the receipt from one
-              front-desk flow.
-            </p>
+            <h2>New patient</h2>
           </div>
-          <span className="trace-preview">{patientTracePreview}</span>
+          <span>Patients today: <strong>{bootstrap.metrics.patientsToday}</strong></span>
         </div>
-        <div className="workspace-mini-grid intake-mini-grid">
-          <div className="workspace-mini-card">
-            <span>Patients today</span>
-            <strong>{bootstrap.metrics.patientsToday}</strong>
-            <p>Registrations already started in this session.</p>
-          </div>
-          <div className="workspace-mini-card">
-            <span>Services selected</span>
-            <strong>{registrationItemIds.length}</strong>
-            <p>Items attached before the order is created.</p>
-          </div>
-          <div className="workspace-mini-card">
-            <span>Collect now</span>
-            <strong>{intakePayment.collectNow ? "Yes" : "No"}</strong>
-            <p>Choose whether payment is captured during intake.</p>
-          </div>
-        </div>
-        <form className="form-grid" onSubmit={handlePatientSubmit}>
-          <div className="full-width intake-progress">
-            <div className="intake-progress-step active">
-              <strong>1</strong>
-              <span>Patient details</span>
-            </div>
-            <div
-              className={`intake-progress-step ${registrationItemIds.length > 0 ? "active" : ""}`}
-            >
-              <strong>2</strong>
-              <span>Search services</span>
-            </div>
-            <div
-              className={`intake-progress-step ${intakePayment.collectNow ? "active" : ""}`}
-            >
-              <strong>3</strong>
-              <span>Payment and receipt</span>
-            </div>
-          </div>
-
-          <section className="full-width intake-step-card">
+        <form className="form-grid patient-intake-form" onSubmit={handlePatientSubmit}>
+          <section className="full-width intake-step-card intake-patient-card">
             <div className="section-head stacked-head">
               <div>
-                <h3>Step 1: Patient details</h3>
-                <p>
-                  Capture the patient details, optional custom trace code, and
-                  referral details before the study is prepared.
-                </p>
+                <h3>Patient details</h3>
               </div>
             </div>
             <div className="intake-step-grid">
@@ -9630,6 +9628,7 @@ export default function App() {
               <label>
                 <span>Phone</span>
                 <input
+                  type="tel"
                   value={patientForm.phone}
                   onChange={(event) =>
                     setPatientForm((current) => ({
@@ -9641,30 +9640,21 @@ export default function App() {
                 />
               </label>
               <label>
-                <span>Location / Address</span>
-                <input
-                  value={patientForm.location ?? ""}
+                <span>Gender</span>
+                <select
+                  value={patientForm.gender}
                   onChange={(event) =>
                     setPatientForm((current) => ({
                       ...current,
-                      location: event.target.value,
+                      gender: event.target.value,
                     }))
                   }
-                  placeholder="Town, district, or patient address"
-                />
-              </label>
-              <label>
-                <span>Trace code</span>
-                <input
-                  value={patientForm.traceCode}
-                  onChange={(event) =>
-                    setPatientForm((current) => ({
-                      ...current,
-                      traceCode: event.target.value.toUpperCase(),
-                    }))
-                  }
-                  placeholder="Leave blank to auto-generate"
-                />
+                >
+                  <option value="">Select</option>
+                  <option>Female</option>
+                  <option>Male</option>
+                  <option>Other</option>
+                </select>
               </label>
               <label>
                 <span>Date of birth</span>
@@ -9679,85 +9669,128 @@ export default function App() {
                   }
                 />
               </label>
-              <label>
-                <span>Gender</span>
-                <select
-                  value={patientForm.gender}
-                  onChange={(event) =>
-                    setPatientForm((current) => ({
-                      ...current,
-                      gender: event.target.value,
-                    }))
-                  }
-                >
-                  <option>Female</option>
-                  <option>Male</option>
-                  <option>Other</option>
-                </select>
-              </label>
-              <label>
-                <span>Referral</span>
-                <input
-                  value={patientForm.referralName}
-                  onChange={(event) =>
-                    setPatientForm((current) => ({
-                      ...current,
-                      referralName: event.target.value,
-                    }))
-                  }
-                  placeholder="Type the referring source or clinician"
-                />
-              </label>
-              <label>
-                <span>Referral amount</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={patientReferralAmount}
-                  onChange={(event) =>
-                    setPatientReferralAmount(event.target.value)
-                  }
-                  placeholder="Optional amount"
-                />
-              </label>
-              <label className="full-width">
-                <span>Allergies</span>
-                <textarea
-                  rows={2}
-                  value={patientForm.allergies}
-                  onChange={(event) =>
-                    setPatientForm((current) => ({
-                      ...current,
-                      allergies: event.target.value,
-                    }))
-                  }
-                />
-              </label>
-              <div className="summary-panel full-width">
-                <span>Clinical note handling</span>
-                <strong>History will be completed on the report</strong>
-                <p className="muted-copy">
-                  The doctor or sonographer will add the history later when the
-                  scan report is being prepared.
-                </p>
-              </div>
+              <details className="patient-intake-more-details full-width">
+                <summary>
+                  More details (address, referral, allergies, trace code)
+                </summary>
+                <div className="intake-step-grid">
+                  <label>
+                    <span>Middle name</span>
+                    <input
+                      value={patientForm.middleName}
+                      onChange={(event) =>
+                        setPatientForm((current) => ({
+                          ...current,
+                          middleName: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span>Location / Address</span>
+                    <input
+                      value={patientForm.location}
+                      onChange={(event) =>
+                        setPatientForm((current) => ({
+                          ...current,
+                          location: event.target.value,
+                        }))
+                      }
+                      placeholder="Town, district, or patient address"
+                    />
+                  </label>
+                  <label>
+                    <span>NHIS number</span>
+                    <input
+                      value={patientForm.nhisId ?? ""}
+                      onChange={(event) =>
+                        setPatientForm((current) => ({
+                          ...current,
+                          nhisId: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span>Trace code</span>
+                    <input
+                      value={patientForm.traceCode}
+                      onChange={(event) =>
+                        setPatientForm((current) => ({
+                          ...current,
+                          traceCode: event.target.value.toUpperCase(),
+                        }))
+                      }
+                      placeholder="Leave blank to auto-generate"
+                    />
+                  </label>
+                  <label>
+                    <span>Referral</span>
+                    <input
+                      value={patientForm.referralName}
+                      onChange={(event) =>
+                        setPatientForm((current) => ({
+                          ...current,
+                          referralName: event.target.value,
+                        }))
+                      }
+                      placeholder="Referring source or clinician"
+                    />
+                  </label>
+                  <label>
+                    <span>Referral amount</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={patientReferralAmount}
+                      onChange={(event) =>
+                        setPatientReferralAmount(event.target.value)
+                      }
+                      placeholder="Optional amount"
+                    />
+                  </label>
+                  <label className="full-width">
+                    <span>Allergies</span>
+                    <textarea
+                      rows={2}
+                      value={patientForm.allergies}
+                      onChange={(event) =>
+                        setPatientForm((current) => ({
+                          ...current,
+                          allergies: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label className="full-width">
+                    <span>Medical history</span>
+                    <textarea
+                      rows={2}
+                      value={patientForm.medicalHistory}
+                      onChange={(event) =>
+                        setPatientForm((current) => ({
+                          ...current,
+                          medicalHistory: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                </div>
+              </details>
             </div>
           </section>
 
-          <section className="full-width intake-step-card">
-            <div className="section-head stacked-head">
-              <div>
-                <h3>Step 2: Search services</h3>
-                <p>
-                  Search for the service, then tick it to attach it to this
-                  patient intake.
-                </p>
-              </div>
+          <section className="full-width intake-step-card intake-services-card">
+            <div className="section-head intake-card-heading">
+              <h3>Services</h3>
+              <span className="intake-service-count">
+                {sonographyIntakeCatalog.length} available
+              </span>
             </div>
             <div className="full-width service-search-panel">
               <label className="full-width">
-                <span>Search registered services</span>
+                <span className="sr-only">Search registered services</span>
                 <input
                   value={registrationServiceQuery}
                   onChange={(event) =>
@@ -9766,6 +9799,26 @@ export default function App() {
                   placeholder="Search ultrasound, echo, pelvic, abdominal..."
                 />
               </label>
+              <div className="intake-service-filters" role="group" aria-label="Filter services">
+                {([
+                  { value: "ALL", label: "All" },
+                  { value: "ULTRASOUND", label: "Ultrasound" },
+                  { value: "ECHO", label: "Echo" },
+                  { value: "LAB", label: "Lab" },
+                ] as const).map((category) => (
+                  <button
+                    key={category.value}
+                    type="button"
+                    className={`pill-filter${registrationServiceCategory === category.value ? " active" : ""}`}
+                    aria-pressed={registrationServiceCategory === category.value}
+                    onClick={() =>
+                      setRegistrationServiceCategory(category.value)
+                    }
+                  >
+                    {category.label}
+                  </button>
+                ))}
+              </div>
               <small className="section-note">
                 {registrationServiceQuery.trim()
                   ? `${filteredRegistrationServices.length} registered service(s) match.`
@@ -9779,7 +9832,7 @@ export default function App() {
                 return (
                   <label
                     key={`intake-${item.code}`}
-                    className={`service-option-row ${checked ? "selected" : ""}`}
+                    className={`service-option-row intake-service-option ${checked ? "selected" : ""}`}
                   >
                     <input
                       type="checkbox"
@@ -9794,14 +9847,9 @@ export default function App() {
                     />
                     <div>
                       <strong>{item.name}</strong>
-                      <span>
-                        {item.department} · {item.modality ?? item.specimenType ?? "General"}
-                      </span>
-                      <small>{item.code}</small>
                     </div>
                     <div className="service-option-meta">
-                      <small>{formatMoney(item.priceCents)}</small>
-                      <small>{formatTurnaroundMinutes(item.tatMinutes)} TAT</small>
+                      <strong>{formatMoney(item.priceCents)}</strong>
                     </div>
                   </label>
                 );
@@ -9814,19 +9862,37 @@ export default function App() {
             ) : null}
           </section>
 
-          <section className="full-width intake-step-card">
+          <section className="full-width intake-step-card intake-payment-card">
             <div className="section-head stacked-head">
               <div>
-                <h3>Step 3: Payment and receipt</h3>
-                <p>
-                  Capture payment immediately and open the receipt as soon as
-                  registration is completed.
-                </p>
+                <h3>Summary</h3>
               </div>
             </div>
-            <div className="intake-step-grid">
+            <div className="intake-selected-services" aria-live="polite">
+              {selectedRegistrationServices.length > 0 ? (
+                selectedRegistrationServices.map((item) => (
+                  <div key={`summary-${item.code}`}>
+                    <span>{item.name}</span>
+                    <span>{formatMoney(item.priceCents)}</span>
+                  </div>
+                ))
+              ) : (
+                <p>Select one or more services to see the intake total.</p>
+              )}
+            </div>
+            <div className="intake-total-row">
+              <span>Total</span>
+              <strong>{formatMoney(registrationTotalCents)}</strong>
+            </div>
+            {registrationDueCents !== registrationTotalCents ? (
+              <div className="intake-due-row">
+                <span>Amount due</span>
+                <strong>{formatMoney(registrationDueCents)}</strong>
+              </div>
+            ) : null}
+            <div className="intake-step-grid intake-payment-fields">
               <label>
-                <span>Payer type</span>
+                <span>Payer</span>
                 <select
                   value={intakeOrder.payerType}
                   onChange={(event) => {
@@ -9847,104 +9913,90 @@ export default function App() {
                   ))}
                 </select>
               </label>
+              {intakeOrder.payerType !== "SELF_PAY" ? (
+                <>
+                  <label>
+                    <span>Payer name</span>
+                    <input
+                      value={intakeOrder.payerName}
+                      onChange={(event) =>
+                        setIntakeOrder((current) => ({
+                          ...current,
+                          payerName: event.target.value,
+                          insuranceProvider: event.target.value,
+                        }))
+                      }
+                      placeholder="NHIS, insurer, or corporate sponsor"
+                    />
+                  </label>
+                  <label>
+                    <span>Coverage %</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={intakeOrder.payerCoveragePercent}
+                      onChange={(event) =>
+                        setIntakeOrder((current) => ({
+                          ...current,
+                          payerCoveragePercent: Number(event.target.value),
+                        }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span>Member ID</span>
+                    <input
+                      value={intakeOrder.payerMemberId}
+                      onChange={(event) =>
+                        setIntakeOrder((current) => ({
+                          ...current,
+                          payerMemberId: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span>Authorization code</span>
+                    <input
+                      value={intakeOrder.payerAuthorizationCode}
+                      onChange={(event) =>
+                        setIntakeOrder((current) => ({
+                          ...current,
+                          payerAuthorizationCode: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                </>
+              ) : null}
               <label>
-                <span>Payer name</span>
-                <input
-                  value={intakeOrder.payerName}
-                  onChange={(event) =>
-                    setIntakeOrder((current) => ({
-                      ...current,
-                      payerName: event.target.value,
-                      insuranceProvider: event.target.value,
-                    }))
-                  }
-                  placeholder="NHIS, insurer, or corporate sponsor"
-                  disabled={intakeOrder.payerType === "SELF_PAY"}
-                />
-              </label>
-              <label>
-                <span>Coverage %</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={intakeOrder.payerCoveragePercent}
-                  onChange={(event) =>
-                    setIntakeOrder((current) => ({
-                      ...current,
-                      payerCoveragePercent: Number(event.target.value),
-                    }))
-                  }
-                  disabled={intakeOrder.payerType === "SELF_PAY"}
-                />
-              </label>
-              <label>
-                <span>Member ID</span>
-                <input
-                  value={intakeOrder.payerMemberId}
-                  onChange={(event) =>
-                    setIntakeOrder((current) => ({
-                      ...current,
-                      payerMemberId: event.target.value,
-                    }))
-                  }
-                  disabled={intakeOrder.payerType === "SELF_PAY"}
-                />
-              </label>
-              <label className="full-width">
-                <span>Authorization code</span>
-                <input
-                  value={intakeOrder.payerAuthorizationCode}
-                  onChange={(event) =>
-                    setIntakeOrder((current) => ({
-                      ...current,
-                      payerAuthorizationCode: event.target.value,
-                    }))
-                  }
-                  disabled={intakeOrder.payerType === "SELF_PAY"}
-                />
-              </label>
-              <label className="full-width inline-toggle">
-                <input
-                  type="checkbox"
-                  checked={intakePayment.collectNow}
-                  onChange={(event) =>
-                    setIntakePayment((current) => ({
-                      ...current,
-                      collectNow: event.target.checked,
-                      amountCents:
-                        !event.target.checked || current.method === "EMPLOYEE_DISCOUNT"
-                          ? "0"
-                          : current.amountCents,
-                    }))
-                  }
-                  disabled={
-                    !canManageFinance || registrationItemIds.length === 0
-                  }
-                />
-                <span>Take payment now and generate receipt</span>
-              </label>
-              <label>
-                <span>Payment method</span>
+                <span>Method</span>
                 <select
                   value={intakePayment.method}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    const method = event.target.value as PaymentInput["method"];
                     setIntakePayment((current) => ({
                       ...current,
-                      method: event.target.value as PaymentInput["method"],
+                      method,
                       amountCents:
-                        event.target.value === "EMPLOYEE_DISCOUNT"
+                        method === "EMPLOYEE_DISCOUNT"
                           ? "0"
-                          : current.amountCents,
+                          : String(registrationDueCents),
                       reference:
-                        event.target.value === "EMPLOYEE_DISCOUNT"
+                        method === "EMPLOYEE_DISCOUNT"
                           ? "Employee discount"
                           : current.reference === "Employee discount"
                             ? ""
                             : current.reference,
-                    }))
-                  }
-                  disabled={!canManageFinance || !intakePayment.collectNow}
+                    }));
+                    setIntakePaymentAmountInput(
+                      method === "EMPLOYEE_DISCOUNT"
+                        ? "0.00"
+                        : formatMoneyInput(registrationDueCents),
+                    );
+                  }}
+                  disabled={!canManageFinance}
                 >
                   {paymentMethods.map((method) => (
                     <option key={`intake-${method}`} value={method}>
@@ -9954,75 +10006,83 @@ export default function App() {
                 </select>
               </label>
               <label>
-                <span>Payment amount</span>
+                <span>Amount received</span>
                 <input
                   type="number"
-                  value={intakePayment.amountCents}
-                  onChange={(event) =>
+                  min="0"
+                  step="0.01"
+                  value={intakePaymentAmountInput}
+                  onChange={(event) => {
+                    const inputValue = event.target.value;
+                    const cents = parseMoneyInputToCents(inputValue);
+                    setIntakePaymentAmountInput(inputValue);
                     setIntakePayment((current) => ({
                       ...current,
-                      amountCents: event.target.value,
-                    }))
-                  }
+                      amountCents:
+                        cents !== undefined && Number.isFinite(cents)
+                          ? String(cents)
+                          : "0",
+                    }));
+                  }}
                   disabled={
                     !canManageFinance ||
-                    !intakePayment.collectNow ||
                     intakePayment.method === "EMPLOYEE_DISCOUNT"
                   }
                 />
               </label>
-              <label className="full-width">
-                <span>Payment reference</span>
-                <input
-                  value={intakePayment.reference}
-                  onChange={(event) =>
-                    setIntakePayment((current) => ({
-                      ...current,
-                      reference: event.target.value,
-                    }))
-                  }
-                  disabled={!canManageFinance || !intakePayment.collectNow}
-                />
-              </label>
+              {intakePayment.method !== "CASH" ? (
+                <label className="full-width">
+                  <span>Payment reference</span>
+                  <input
+                    value={intakePayment.reference}
+                    onChange={(event) =>
+                      setIntakePayment((current) => ({
+                        ...current,
+                        reference: event.target.value,
+                      }))
+                    }
+                    disabled={!canManageFinance}
+                  />
+                </label>
+              ) : null}
+            </div>
+            <div className="intake-register-actions">
+              <button
+                type="submit"
+                className="intake-primary-action"
+                value={
+                  intakePayment.method === "EMPLOYEE_DISCOUNT"
+                    ? "apply-discount"
+                    : "print-receipt"
+                }
+                disabled={
+                  registrationItemIds.length === 0 ||
+                  !canManageFinance ||
+                  (intakePayment.method !== "EMPLOYEE_DISCOUNT" &&
+                    Number(intakePayment.amountCents) <= 0)
+                }
+              >
+                {intakePayment.method === "EMPLOYEE_DISCOUNT"
+                  ? "Register and apply discount"
+                  : "Register and print receipt"}
+              </button>
+              <button
+                type="submit"
+                className="intake-secondary-action"
+                value="register-only"
+              >
+                Register only
+              </button>
+              {!canManageFinance ? (
+                <p className="section-note">
+                  Payment capture requires a finance-capable account. You can
+                  still register the patient and selected services.
+                </p>
+              ) : null}
             </div>
           </section>
-
-          <aside className="summary-panel full-width intake-summary-panel">
-            <div>
-              <span>Reception intake summary</span>
-              <strong>{formatMoney(registrationTotalCents)}</strong>
-              <p className="muted-copy">
-                {registrationItemIds.length > 0
-                  ? `${registrationItemIds.length} service item(s) selected · Amount due now ${formatMoney(registrationDueCents)}`
-                  : "Register the patient first, then search for the scan service before billing."}
-              </p>
-              {registrationItemIds.length > 0 && intakeOrder.payerType !== "SELF_PAY" ? (
-                <p className="muted-copy">
-                  {formatStatusLabel(intakeOrder.payerType)} covering {intakeOrder.payerCoveragePercent}% via {intakeOrder.payerName || "selected payer"}.
-                </p>
-              ) : null}
-              {intakePayment.collectNow && intakePayment.method === "EMPLOYEE_DISCOUNT" ? (
-                <p className="muted-copy">
-                  Employee discount will clear the patient balance with zero amount paid.
-                </p>
-              ) : null}
-            </div>
-            <button type="submit">
-              {registrationItemIds.length > 0
-                ? intakePayment.collectNow && canManageFinance
-                  ? "Register Patient + Service + Payment"
-                  : "Register Patient + Service"
-                : "Register Patient Only"}
-            </button>
-          </aside>
-          <div className="full-width action-row">
-            <span className="section-note">
-              Reception can register the patient, attach the service, and open
-              the printed receipt from this single form.
-            </span>
-          </div>
           {statusText !== "Ready to connect" && statusText !== "Signed out" ? (
-            <div className="full-width inline-status-panel" role="status" aria-live="polite">
+            <div className="full-width inline-status-panel intake-status" role="status" aria-live="polite">
               {statusText}
             </div>
           ) : null}
