@@ -1942,6 +1942,9 @@ export type FinanceAnalyticsPayload = {
     quantity: number;
     revenueCents: number;
     invoicesCount: number;
+    distinctPatientsCount: number;
+    completedCount: number;
+    openCount: number;
   }>;
   studyPerformance: Array<{
     description: string;

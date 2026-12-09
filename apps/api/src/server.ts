@@ -1654,6 +1654,59 @@ async function buildFinanceAnalytics(
     },
     orderBy: { createdAt: "asc" },
   });
+  const orders = await prisma.diagnosticOrder.findMany({
+    where: {
+      patient: {
+        facilityId: actor.facilityId,
+      },
+      ...((analyticsWindow.start || analyticsWindow.end)
+        ? {
+            createdAt: {
+              ...(analyticsWindow.start ? { gte: analyticsWindow.start } : {}),
+              ...(analyticsWindow.end ? { lte: analyticsWindow.end } : {}),
+            },
+          }
+        : {}),
+    },
+    include: {
+      items: {
+        include: {
+          catalogItem: true,
+          imagingStudy: {
+            select: { appointmentStatus: true },
+          },
+        },
+      },
+    },
+  });
+  const orderMetricsByService = new Map<
+    string,
+    { completedCount: number; openCount: number }
+  >();
+  for (const order of orders) {
+    for (const item of order.items) {
+      const description = item.catalogNameSnapshot || item.catalogItem.name;
+      const current = orderMetricsByService.get(description) ?? {
+        completedCount: 0,
+        openCount: 0,
+      };
+      const imagingStatus = item.imagingStudy?.appointmentStatus ?? "";
+      const completed =
+        item.catalogItem.kind === CatalogKind.IMAGING
+          ? ["REPORTED", "COMPLETED"].includes(imagingStatus)
+          : ["VERIFIED", "RELEASED"].includes(order.status);
+      if (completed) {
+        current.completedCount += 1;
+      } else if (
+        order.status !== "CANCELLED" &&
+        order.status !== "REJECTED" &&
+        imagingStatus !== "CANCELLED"
+      ) {
+        current.openCount += 1;
+      }
+      orderMetricsByService.set(description, current);
+    }
+  }
 
   const expenses = await prisma.expenseRecord.findMany({
     where: {
@@ -1909,7 +1962,8 @@ async function buildFinanceAnalytics(
       description: string;
       quantity: number;
       revenueCents: number;
-      invoicesCount: number;
+      invoiceIds: Set<string>;
+      patientIds: Set<string>;
     }
   >();
   const studyPerformanceMap = new Map<
@@ -1987,11 +2041,13 @@ async function buildFinanceAnalytics(
         description: line.description,
         quantity: 0,
         revenueCents: 0,
-        invoicesCount: 0,
+        invoiceIds: new Set<string>(),
+        patientIds: new Set<string>(),
       };
       current.quantity += line.quantity;
       current.revenueCents += line.totalPriceCents;
-      current.invoicesCount += 1;
+      current.invoiceIds.add(invoice.id);
+      current.patientIds.add(invoice.patientId);
       serviceMap.set(line.description, current);
 
       const study = ensureStudyPerformance(line.description);
@@ -2243,7 +2299,16 @@ async function buildFinanceAnalytics(
       })),
     topServices: [...serviceMap.values()]
       .sort((left, right) => right.revenueCents - left.revenueCents)
-      .slice(0, 8),
+      .slice(0, 8)
+      .map(({ invoiceIds, patientIds, ...service }) => ({
+        ...service,
+        invoicesCount: invoiceIds.size,
+        distinctPatientsCount: patientIds.size,
+        completedCount:
+          orderMetricsByService.get(service.description)?.completedCount ?? 0,
+        openCount:
+          orderMetricsByService.get(service.description)?.openCount ?? 0,
+      })),
     studyPerformance,
     topReferrers: [...referrerMap.values()]
       .sort((left, right) => right.referralDueCents - left.referralDueCents)
@@ -4250,26 +4315,34 @@ app.get("/api/workflow", async (request, reply) => {
     notifications,
   ] = await Promise.all([
     prisma.diagnosticOrder.findMany({
+      where: { patient: { facilityId: request.actor.facilityId } },
       include: { patient: true, items: { include: { catalogItem: true } } },
       orderBy: { createdAt: "desc" },
-      take: 10,
     }),
     prisma.sample.findMany({
+      where: { patient: { facilityId: request.actor.facilityId } },
       include: { patient: true },
       orderBy: { createdAt: "desc" },
-      take: 12,
     }),
     prisma.imagingStudy.findMany({
+      where: {
+        orderItem: {
+          order: { patient: { facilityId: request.actor.facilityId } },
+        },
+      },
       include: {
         orderItem: {
           include: { order: { include: { patient: true } }, catalogItem: true },
         },
       },
       orderBy: { createdAt: "desc" },
-      take: 12,
     }),
-    prisma.report.findMany({ orderBy: { createdAt: "desc" }, take: 8 }),
+    prisma.report.findMany({
+      where: { patient: { facilityId: request.actor.facilityId } },
+      orderBy: { createdAt: "desc" },
+    }),
     prisma.invoice.findMany({
+      where: { patient: { facilityId: request.actor.facilityId } },
       include: {
         payments: true,
         patient: {
@@ -4280,9 +4353,11 @@ app.get("/api/workflow", async (request, reply) => {
         order: true,
       },
       orderBy: { createdAt: "desc" },
-      take: 8,
     }),
     prisma.paymentRecord.findMany({
+      where: {
+        invoice: { patient: { facilityId: request.actor.facilityId } },
+      },
       include: {
         invoice: {
           include: {
@@ -4292,7 +4367,6 @@ app.get("/api/workflow", async (request, reply) => {
         },
       },
       orderBy: { createdAt: "desc" },
-      take: 20,
     }),
     prisma.maintenanceEvent.findMany({
       include: { instrument: true },

@@ -1530,14 +1530,15 @@ export async function renderPrintableFinanceAnalyticsHtml(
         </div>
       </section>
       <section class="section">
-        <h2 class="section-title">Tests and Services</h2>
+        <h2 class="section-title">Billed Services</h2>
+        <p>Invoice line items and unique patients are separate from completed studies. Completion uses imaging status or verified/released lab orders; open counts exclude cancelled or rejected orders.</p>
         <div class="row-list">
           ${
             analytics.topServices.length > 0
               ? analytics.topServices
                   .map(
                     (item) =>
-                      `<div class="row-card"><div><strong>${escapeHtml(item.description)}</strong><br /><small>${item.quantity} service item(s) · ${item.invoicesCount} invoice(s)</small></div><strong>GHc ${(item.revenueCents / 100).toFixed(2)}</strong></div>`,
+                      `<div class="row-card"><div><strong>${escapeHtml(item.description)}</strong><br /><small>${item.quantity} billed item(s) · ${item.distinctPatientsCount} unique patient(s) · ${item.completedCount} completed · ${item.openCount} open · ${item.invoicesCount} invoice(s)</small></div><strong>GHc ${(item.revenueCents / 100).toFixed(2)}</strong></div>`,
                   )
                   .join("")
               : '<div class="row-card"><div><strong>No services billed in range</strong></div><strong>GHc 0.00</strong></div>'
