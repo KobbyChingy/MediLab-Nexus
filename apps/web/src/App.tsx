@@ -8743,12 +8743,12 @@ export default function App() {
         <div className="workspace-mini-card">
           <span>Total records</span>
           <strong>{patients.length}</strong>
-          <p>Patients currently visible to this facility.</p>
+          <p>All patient records in this facility.</p>
         </div>
         <div className="workspace-mini-card">
           <span>Filtered results</span>
           <strong>{filteredPatientRecords.length}</strong>
-          <p>Matches for the current patient search.</p>
+          <p>Matches for the selected date range and search.</p>
         </div>
         <div className="workspace-mini-card">
           <span>Active orders</span>

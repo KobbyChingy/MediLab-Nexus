@@ -3510,7 +3510,6 @@ app.get("/api/patients", async (request, reply) => {
       },
     },
     orderBy: { createdAt: "desc" },
-    take: 30,
   });
 
   return patients.map(serializePatient);
