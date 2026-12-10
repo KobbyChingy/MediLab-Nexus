@@ -5519,3 +5519,404 @@ input[type="checkbox"] {
     grid-column: 1;
   }
 }
+
+.report-workspace-shell {
+  display: grid;
+  grid-template-columns: minmax(15rem, 19rem) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.report-workspace-queue,
+.report-workspace-editor {
+  min-width: 0;
+  padding: 1rem;
+}
+
+.report-workspace-queue > label,
+.report-workspace-template-row > label,
+.report-template-name-row > label {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.report-workspace-queue input,
+.report-workspace-template-row select,
+.report-template-name-row input {
+  min-height: 2.75rem;
+}
+
+.report-workspace-queue-count {
+  margin: 0.9rem 0 0.5rem;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.report-workspace-queue-list {
+  display: grid;
+  gap: 0.5rem;
+  max-height: min(68vh, 52rem);
+  overflow: auto;
+}
+
+.report-workspace-queue-item {
+  display: grid;
+  gap: 0.25rem;
+  width: 100%;
+  min-height: 3.75rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.7rem;
+  background: var(--surface-strong);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.report-workspace-queue-item:hover,
+.report-workspace-queue-item:focus-visible {
+  border-color: var(--primary);
+}
+
+.report-workspace-queue-item.is-selected {
+  border-color: var(--primary);
+  background: var(--surface-muted);
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.report-workspace-queue-item span {
+  color: var(--muted);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.report-workspace-empty,
+.report-workspace-empty-state p {
+  color: var(--muted);
+}
+
+.report-workspace-empty-state {
+  display: grid;
+  min-height: 20rem;
+  align-content: center;
+  justify-items: center;
+  padding: 2rem;
+  text-align: center;
+}
+
+.report-workspace-empty-state h2,
+.report-workspace-empty-state p {
+  margin: 0.25rem;
+}
+
+.report-workspace-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.report-workspace-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.report-workspace-header h2,
+.report-workspace-header p {
+  margin: 0;
+}
+
+.report-workspace-header p {
+  margin-top: 0.3rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.report-workflow-steps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.report-workflow-steps li {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.report-workflow-steps li.is-current {
+  border-color: var(--primary);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.report-workspace-template-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.report-template-options {
+  position: relative;
+}
+
+.report-template-options summary {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  background: var(--surface-strong);
+  cursor: pointer;
+  list-style: none;
+}
+
+.report-template-options summary::-webkit-details-marker {
+  display: none;
+}
+
+.report-template-options summary:focus-visible,
+.report-template-options summary:hover {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.report-template-options-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  display: grid;
+  min-width: 13rem;
+  padding: 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface-strong);
+  box-shadow: var(--shadow);
+}
+
+.report-template-options-menu button {
+  min-height: 2.75rem;
+  padding: 0.55rem 0.7rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.report-template-options-menu button:hover,
+.report-template-options-menu button:focus-visible {
+  background: var(--surface-muted);
+}
+
+.report-template-name-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.report-workspace-form .rich-text-editor__toolbar--scan-report {
+  align-items: center;
+}
+
+.report-workspace-form .rich-text-editor__toolbar-toggle,
+.report-workspace-form .rich-text-editor__attachments-heading button,
+.report-template-name-row > button {
+  min-height: 2.75rem;
+}
+
+.rich-text-editor__toolbar--scan-report .editor-tool-button,
+.rich-text-editor__toolbar--scan-report select,
+.editor-toolbar-more summary {
+  min-height: 2.75rem;
+}
+
+.editor-toolbar-more {
+  position: relative;
+}
+
+.editor-toolbar-more summary {
+  display: flex;
+  min-width: 4rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  background: var(--surface-strong);
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+}
+
+.editor-toolbar-more summary::-webkit-details-marker {
+  display: none;
+}
+
+.editor-toolbar-more__panel {
+  position: absolute;
+  z-index: 25;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(8rem, 1fr));
+  gap: 0.45rem;
+  width: min(32rem, calc(100vw - 3rem));
+  max-height: 55vh;
+  overflow: auto;
+  padding: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface-strong);
+  box-shadow: var(--shadow);
+}
+
+.editor-toolbar-more__panel .editor-color-control {
+  min-height: 2.75rem;
+}
+
+.rich-text-editor__attachments {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.rich-text-editor__attachments-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.rich-text-editor__attachments ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rich-text-editor__attachments li {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.report-workspace-footer {
+  display: grid;
+  gap: 0.9rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--border);
+}
+
+.report-workspace-footer-meta,
+.report-workspace-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.report-workspace-footer-meta .inline-toggle {
+  width: auto;
+}
+
+.report-signed-by {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.report-signed-by strong {
+  color: var(--text);
+}
+
+.report-workspace-actions {
+  justify-content: flex-end;
+}
+
+.report-workspace-actions button {
+  min-height: 2.75rem;
+}
+
+@media (max-width: 980px) {
+  .report-workspace-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .report-workspace-queue-list {
+    max-height: 18rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .report-workspace-queue,
+  .report-workspace-editor {
+    padding: 0.8rem;
+  }
+
+  .report-workspace-header {
+    display: grid;
+  }
+
+  .report-workflow-steps {
+    justify-content: flex-start;
+  }
+
+  .report-workspace-template-row,
+  .report-template-name-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .report-template-options summary {
+    justify-content: center;
+  }
+
+  .report-template-options-menu {
+    right: auto;
+    left: 0;
+  }
+
+  .editor-toolbar-more__panel {
+    position: fixed;
+    top: auto;
+    right: 0.75rem;
+    bottom: 1rem;
+    left: 0.75rem;
+    width: auto;
+    max-height: 60vh;
+  }
+
+  .report-workspace-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .report-workspace-actions button {
+    width: 100%;
+  }
+}

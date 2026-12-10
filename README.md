@@ -66,6 +66,12 @@ The API runs on `http://localhost:4000` and the web client on `http://localhost:
 
 The web app reads `VITE_API_BASE`, and local Vite proxying reads `VITE_DEV_API_PROXY_TARGET`.
 
+The Sonographer report workspace redesign is opt-in with
+`VITE_REPORT_WORKSPACE_REDESIGN=true`. It is disabled by default so staff can
+continue using the existing report screen until the redesigned workflow is
+approved. Set the variable in the web build environment; it only enables the
+Sonographer Scan Reports screen in this phase.
+
 ## Standalone desktop app
 
 MediLab Nexus includes a Windows desktop shell that opens the hosted MediLab Nexus deployment so every workstation sees the same live data and web updates immediately.

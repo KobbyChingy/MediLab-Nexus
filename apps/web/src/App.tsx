@@ -538,6 +538,8 @@ function parseEchoWorksheetState(value: string) {
 }
 
 const apiBase = import.meta.env.VITE_API_BASE ?? "/api";
+const reportWorkspaceRedesignEnabled =
+  import.meta.env.VITE_REPORT_WORKSPACE_REDESIGN === "true";
 
 const analyticsRangeLabels: Record<FinanceAnalyticsPayload["range"], string> = {
   TODAY: "Today",
@@ -3084,6 +3086,8 @@ export default function App() {
   );
   const [reportImagePathsText, setReportImagePathsText] = useState("");
   const [reportPatientQuery, setReportPatientQuery] = useState("");
+  const [reportQueueQuery, setReportQueueQuery] = useState("");
+  const [showReportTemplateName, setShowReportTemplateName] = useState(false);
   const [qcForm, setQcForm] = useState({
     module: "Laboratory",
     instrumentName: "Sysmex XN-330",
@@ -3547,6 +3551,21 @@ export default function App() {
       },
     } satisfies AdminOverviewPayload;
 
+    const refreshPanelNames = [
+      "facility and catalog",
+      "patients",
+      "workflow",
+      "profile",
+      "admin overview",
+      "finance analytics",
+      "backups",
+      "users",
+      "user directory",
+      "services",
+      "referral doctors",
+      "report templates",
+      "integration status",
+    ];
     const results = await Promise.allSettled([
         requestJson<BootstrapPayload>("/bootstrap"),
         requestJson<PatientRecord[]>("/patients"),
@@ -3604,8 +3623,14 @@ export default function App() {
       syncResult,
     ] = results;
 
-    const didPartialRefreshFail = results.some(
-      (result) => result.status === "rejected",
+    const failedRefreshPanels = results.reduce<string[]>(
+      (failedPanels, result, index) => {
+        if (result.status === "rejected") {
+          failedPanels.push(refreshPanelNames[index] ?? "workspace data");
+        }
+        return failedPanels;
+      },
+      [],
     );
 
     const bootstrapPayload =
@@ -3686,9 +3711,9 @@ export default function App() {
       setSelectedBackupId(backupList[0].id);
     }
 
-    if (didPartialRefreshFail) {
+    if (failedRefreshPanels.length > 0) {
       setStatusText(
-        `Some MediLab Nexus workspace panels could not be refreshed for ${authSession.user.displayName}. Existing user, patient, and workflow data has been kept.`,
+        `Could not refresh ${failedRefreshPanels.join(", ")} for ${authSession.user.displayName}. Previously loaded data is still shown.`,
       );
       return;
     }
@@ -4719,6 +4744,19 @@ export default function App() {
   const activeReportableOrders = useMemo(
     () => reportableOrders.filter((order) => activeReportOrderIds.has(order.id)),
     [activeReportOrderIds, reportableOrders],
+  );
+  const reportWorkspaceQueueOrders = useMemo(
+    () =>
+      workflow.orders.filter((order) => {
+        if (!scanReportOrderIds.has(order.id)) {
+          return false;
+        }
+        const existingReport = workflow.reports.find(
+          (report) => report.orderId === order.id,
+        );
+        return !existingReport || existingReport.status !== "RELEASED";
+      }),
+    [scanReportOrderIds, workflow.orders, workflow.reports],
   );
   const filteredReportPatients = useMemo(() => {
     const normalizedQuery = reportPatientQuery.trim().toLowerCase();
@@ -6086,9 +6124,8 @@ export default function App() {
     const submitter = (event.nativeEvent as SubmitEvent).submitter as
       | HTMLButtonElement
       | null;
-    const isSavingDraft = submitter?.value === "DRAFT";
-    if (isSavingDraft) {
-      payload.status = "DRAFT";
+    if (submitter?.value === "DRAFT" || submitter?.value === "IN_REVIEW") {
+      payload.status = submitter.value;
     }
 
     try {
@@ -6116,6 +6153,7 @@ export default function App() {
       setEditingReportId("");
       setSelectedReportTemplateId("");
       setReportTemplateName("");
+      setShowReportTemplateName(false);
       setReportImagePathsText("");
       setUltrasoundReportAssist(defaultUltrasoundReportAssistState);
       setEchoWorksheet(buildDefaultEchoWorksheetState());
@@ -6176,7 +6214,12 @@ export default function App() {
       summary: reportForm.summary.trim() || reportForm.title.trim(),
       findings,
       impression: "",
-      imagePaths: reportImagePathsText
+      imagePaths: reportWorkspaceRedesignEnabled && currentRole === "SONOGRAPHER"
+        ? Array.from(
+            findings.matchAll(/<img\b[^>]*\balt=["']([^"']*)["'][^>]*>/giu),
+            (match) => match[1]?.trim() ?? "",
+          ).filter(Boolean)
+        : reportImagePathsText
         .split(",")
         .map((item) => item.trim())
         .filter(Boolean),
@@ -6284,6 +6327,7 @@ export default function App() {
       });
       setSelectedReportTemplateId(saved.id);
       setReportTemplateName(saved.name);
+      setShowReportTemplateName(false);
       setStatusText(`Saved report template ${saved.name}`);
     } catch {
       setStatusText("Report template could not be saved right now.");
@@ -11094,7 +11138,310 @@ export default function App() {
     </section>
   );
 
-  const scanReportsSection = (
+  const scanReportsSection =
+    reportWorkspaceRedesignEnabled &&
+    currentRole === "SONOGRAPHER" &&
+    !isLabReportWorkspace ? (
+    <section className="report-workspace-shell" aria-label="Scan report workspace">
+      <aside className="report-workspace-queue surface-card">
+        <label>
+          <span>Search waiting scan reports</span>
+          <input
+            type="search"
+            value={reportQueueQuery}
+            onChange={(event) => setReportQueueQuery(event.target.value)}
+            placeholder="Name, trace code, or service"
+          />
+        </label>
+        <p className="report-workspace-queue-count">
+          Waiting for a report ({reportWorkspaceQueueOrders.length})
+        </p>
+        <div
+          className="report-workspace-queue-list"
+          role="group"
+          aria-label="Waiting scan reports"
+        >
+          {reportWorkspaceQueueOrders
+            .filter((order) => {
+              const patient = patients.find(
+                (entry) => entry.id === order.patientId,
+              );
+              const searchText = [
+                order.patientName,
+                order.patientTraceCode,
+                ...order.items,
+              ]
+                .join(" ")
+                .toLowerCase();
+              const query = reportQueueQuery.trim().toLowerCase();
+              return (
+                patient &&
+                (!query || searchText.includes(query))
+              );
+            })
+            .map((order) => {
+              const patient = patients.find(
+                (entry) => entry.id === order.patientId,
+              );
+              if (!patient) {
+                return null;
+              }
+              const serviceName = order.items.join(", ") || "Scan";
+              const isSelected = order.id === reportForm.orderId;
+              return (
+                <button
+                  key={order.id}
+                  type="button"
+                  className={`report-workspace-queue-item${isSelected ? " is-selected" : ""}`}
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    const existingReport = workflow.reports.find(
+                      (report) => report.orderId === order.id,
+                    );
+                    if (existingReport) {
+                      void handleEditSavedReport(existingReport.id);
+                      return;
+                    }
+                    setSelectedPatientId(patient.id);
+                    setReportForm((current) => ({
+                      ...current,
+                      patientId: patient.id,
+                      orderId: order.id,
+                      title: `${serviceName} Report`,
+                      summary: serviceName,
+                      medicalHistory: "",
+                      findings: "",
+                      impression: "",
+                      signedBy: actorName,
+                      status: "DRAFT",
+                      templateKind: resolveUltrasoundTemplate(serviceName),
+                      criticalFlag: false,
+                      imagePaths: [],
+                    }));
+                    setReportImagePathsText("");
+                    setReportTemplateName("");
+                    setShowReportTemplateName(false);
+                    setSelectedReportTemplateId("");
+                    setEditingReportId("");
+                  }}
+                >
+                  <strong>{order.patientName}</strong>
+                  <span>{order.patientTraceCode} · {serviceName}</span>
+                </button>
+              );
+            })}
+          {reportWorkspaceQueueOrders.length === 0 ? (
+            <p className="report-workspace-empty">No scan reports are waiting.</p>
+          ) : null}
+        </div>
+      </aside>
+
+      <article className="report-workspace-editor surface-card">
+        {selectedReportOrder && selectedReportPatient ? (
+          <form
+            className="report-workspace-form"
+            onSubmit={handleReportSubmit}
+          >
+            <header className="report-workspace-header">
+              <div>
+                <h2>
+                  {selectedReportPatient.firstName}{" "}
+                  {selectedReportPatient.middleName ?? ""}{" "}
+                  {selectedReportPatient.lastName}
+                </h2>
+                <p>
+                  {selectedReportPatient.traceCode} ·{" "}
+                  {selectedReportPatient.gender || "Sex not recorded"} ·{" "}
+                  {formatPatientAge(selectedReportPatient.dateOfBirth)} ·{" "}
+                  {selectedReportOrder.items.join(", ") || "Scan"}
+                </p>
+              </div>
+              <ol
+                className="report-workflow-steps"
+                aria-label="Report workflow status"
+              >
+                {reportStatuses.map((status) => (
+                  <li
+                    key={status}
+                    className={
+                      reportForm.status === status ? "is-current" : undefined
+                    }
+                    aria-current={
+                      reportForm.status === status ? "step" : undefined
+                    }
+                  >
+                    {formatStatusLabel(status)}
+                  </li>
+                ))}
+              </ol>
+            </header>
+
+            <div className="report-workspace-template-row">
+              <label>
+                <span>Template</span>
+                <select
+                  value={selectedReportTemplateId}
+                  onChange={(event) => {
+                    const templateId = event.target.value;
+                    setSelectedReportTemplateId(templateId);
+                    const template = visibleSavedReportTemplates.find(
+                      (entry) => entry.id === templateId,
+                    );
+                    if (template) {
+                      applyReportTemplate(template);
+                    }
+                  }}
+                  disabled={!canWriteReports}
+                >
+                  <option value="">Choose a saved template</option>
+                  {visibleSavedReportTemplates.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {template.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <details className="report-template-options">
+                <summary>Template options</summary>
+                <div className="report-template-options-menu">
+                  <button
+                    type="button"
+                    onClick={() => setShowReportTemplateName(true)}
+                    disabled={!canWriteReports}
+                  >
+                    Save as template
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => reportTemplateFileInputRef.current?.click()}
+                    disabled={!canWriteReports}
+                  >
+                    Import Word or PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleExportCurrentTemplateDocument()}
+                    disabled={!canWriteReports}
+                  >
+                    Export DOCX
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteReportTemplate()}
+                    disabled={!canWriteReports || !selectedSavedReportTemplate}
+                  >
+                    Delete template
+                  </button>
+                </div>
+              </details>
+              <input
+                ref={reportTemplateFileInputRef}
+                type="file"
+                accept=".pdf,.docx,.html,.htm,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/html,text/plain"
+                className="sr-only"
+                onChange={(event) => void handleImportReportTemplateFile(event)}
+                disabled={!canWriteReports}
+              />
+            </div>
+
+            {showReportTemplateName ? (
+              <div className="report-template-name-row">
+                <label>
+                  <span>Template name</span>
+                  <input
+                    value={reportTemplateName}
+                    onChange={(event) =>
+                      setReportTemplateName(event.target.value)
+                    }
+                    autoFocus
+                    disabled={!canWriteReports}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="primary-action"
+                  onClick={() => void handleSaveReportTemplate()}
+                  disabled={!canWriteReports}
+                >
+                  Save template
+                </button>
+              </div>
+            ) : null}
+
+            <Suspense fallback={<RichTextEditorFallback label="Report findings" />}>
+              <RichTextEditor
+                label="Report findings"
+                value={reportForm.findings}
+                onChange={(value) =>
+                  setReportForm((current) => ({
+                    ...current,
+                    findings: value,
+                  }))
+                }
+                placeholder="Enter scan findings and impression."
+                disabled={!canWriteReports}
+                documentMode
+                toolbarMode="scan-report"
+              />
+            </Suspense>
+
+            <footer className="report-workspace-footer">
+              <div className="report-workspace-footer-meta">
+                <label className="inline-toggle">
+                  <input
+                    type="checkbox"
+                    checked={reportForm.criticalFlag}
+                    onChange={(event) =>
+                      setReportForm((current) => ({
+                        ...current,
+                        criticalFlag: event.target.checked,
+                      }))
+                    }
+                    disabled={!canWriteReports}
+                  />
+                  <span>Critical result, notify clinician</span>
+                </label>
+                <span className="report-signed-by">
+                  Signed by <strong>{actorName}</strong>
+                </span>
+              </div>
+              <div className="report-workspace-actions">
+                <button
+                  type="button"
+                  className="ghost-action"
+                  onClick={() => void handlePreviewDraftReport()}
+                  disabled={!canWriteReports}
+                >
+                  Preview
+                </button>
+                <button
+                  type="submit"
+                  value="DRAFT"
+                  className="ghost-action"
+                  disabled={!canWriteReports}
+                >
+                  Save draft
+                </button>
+                <button
+                  type="submit"
+                  value="IN_REVIEW"
+                  className="primary-action"
+                  disabled={!canWriteReports}
+                >
+                  Send for review
+                </button>
+              </div>
+            </footer>
+          </form>
+        ) : (
+          <div className="report-workspace-empty-state">
+            <h2>Select a patient</h2>
+            <p>Choose a waiting scan report to load its order and start reporting.</p>
+          </div>
+        )}
+      </article>
+    </section>
+  ) : (
     <section className="content-grid">
       {canWriteReports ? (
         <article className="surface-card form-card report-compose-card workspace-feature-card">
@@ -11853,11 +12200,6 @@ export default function App() {
                 Save report
               </button>
             </div>
-            {statusText !== "Ready to connect" && statusText !== "Signed out" ? (
-              <div className="full-width inline-status-panel" role="status" aria-live="polite">
-                {statusText}
-              </div>
-            ) : null}
           </form>
         </article>
       ) : (

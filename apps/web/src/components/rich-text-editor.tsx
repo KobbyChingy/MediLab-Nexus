@@ -185,6 +185,7 @@ type RichTextEditorProps = {
   placeholder?: string;
   className?: string;
   documentMode?: boolean;
+  toolbarMode?: "full" | "scan-report";
 };
 
 function ToolbarButton({
@@ -204,6 +205,16 @@ function ToolbarButton({
       className={`editor-tool-button${active ? " is-active" : ""}`}
       onClick={onClick}
       disabled={disabled}
+      aria-label={
+        label === "B"
+          ? "Bold"
+          : label === "I"
+            ? "Italic"
+            : label === "U"
+              ? "Underline"
+              : label
+      }
+      aria-pressed={active}
     >
       {label}
     </button>
@@ -218,9 +229,11 @@ export function RichTextEditor({
   placeholder,
   className = "",
   documentMode = false,
+  toolbarMode = "full",
 }: RichTextEditorProps) {
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const [toolbarVisible, setToolbarVisible] = useState(true);
+  const [attachedImageNames, setAttachedImageNames] = useState<string[]>([]);
   const contentClassName = documentMode
     ? "rich-text-editor__content rich-text-editor__content--document ProseMirror"
     : "rich-text-editor__content ProseMirror";
@@ -261,6 +274,8 @@ export function RichTextEditor({
       attributes: {
         class: contentClassName,
         "data-placeholder": placeholder || "",
+        "aria-label": label,
+        "aria-multiline": "true",
       },
     },
     onUpdate: ({ editor: nextEditor }) => {
@@ -287,6 +302,14 @@ export function RichTextEditor({
       editor.commands.setContent(nextValue, { emitUpdate: false });
     }
   }, [editor, value]);
+
+  useEffect(() => {
+    const names = Array.from(
+      (value || "").matchAll(/<img\b[^>]*\balt=["']([^"']*)["'][^>]*>/giu),
+      (match) => match[1]?.trim() ?? "",
+    ).filter(Boolean);
+    setAttachedImageNames(names);
+  }, [value]);
 
   const activeFontSize =
     (editor?.getAttributes("textStyle").fontSize as string | undefined) || "16px";
@@ -384,8 +407,9 @@ export function RichTextEditor({
         </div>
         <div
           id={`${label}-toolbar`}
-          className={`rich-text-editor__toolbar${toolbarVisible ? "" : " is-hidden"}`}
+          className={`rich-text-editor__toolbar${toolbarMode === "scan-report" ? " rich-text-editor__toolbar--scan-report" : ""}${toolbarVisible ? "" : " is-hidden"}`}
           hidden={!toolbarVisible}
+          aria-label="Report formatting tools"
         >
           <select
             value={activeHeading}
@@ -398,7 +422,7 @@ export function RichTextEditor({
             <option value="h2">Heading 2</option>
             <option value="h3">Heading 3</option>
           </select>
-          <select
+          {toolbarMode === "full" ? <select
             value={activeFontSize}
             onChange={(event) => editor?.chain().focus().setFontSize(event.target.value).run()}
             disabled={disabled || !editor}
@@ -409,8 +433,8 @@ export function RichTextEditor({
                 {size}
               </option>
             ))}
-          </select>
-          <label className="editor-color-control">
+          </select> : null}
+          {toolbarMode === "full" ? <label className="editor-color-control">
             <span>Text</span>
             <input
               type="color"
@@ -420,8 +444,8 @@ export function RichTextEditor({
               disabled={disabled || !editor}
               aria-label={`${label} text color`}
             />
-          </label>
-          <label className="editor-color-control">
+          </label> : null}
+          {toolbarMode === "full" ? <label className="editor-color-control">
             <span>Highlight</span>
             <input
               type="color"
@@ -433,17 +457,17 @@ export function RichTextEditor({
               disabled={disabled || !editor}
               aria-label={`${label} highlight color`}
             />
-          </label>
-          <datalist id="editor-text-colors">
+          </label> : null}
+          {toolbarMode === "full" ? <datalist id="editor-text-colors">
             {textColorOptions.map((color) => (
               <option key={color} value={color} />
             ))}
-          </datalist>
-          <datalist id="editor-highlight-colors">
+          </datalist> : null}
+          {toolbarMode === "full" ? <datalist id="editor-highlight-colors">
             {highlightColorOptions.map((color) => (
               <option key={color} value={color} />
             ))}
-          </datalist>
+          </datalist> : null}
           <ToolbarButton
             label="B"
             active={editor?.isActive("bold")}
@@ -462,116 +486,247 @@ export function RichTextEditor({
             onClick={() => editor?.chain().focus().toggleUnderline().run()}
             disabled={disabled || !editor}
           />
-          <ToolbarButton
-            label="Left"
-            active={editor?.isActive({ textAlign: "left" })}
-            onClick={() => editor?.chain().focus().setTextAlign("left").run()}
-            disabled={disabled || !editor}
-          />
-          <ToolbarButton
-            label="Center"
-            active={editor?.isActive({ textAlign: "center" })}
-            onClick={() => editor?.chain().focus().setTextAlign("center").run()}
-            disabled={disabled || !editor}
-          />
-          <ToolbarButton
-            label="Right"
-            active={editor?.isActive({ textAlign: "right" })}
-            onClick={() => editor?.chain().focus().setTextAlign("right").run()}
-            disabled={disabled || !editor}
-          />
+          {toolbarMode === "full" ? <>
+            <ToolbarButton
+              label="Left"
+              active={editor?.isActive({ textAlign: "left" })}
+              onClick={() => editor?.chain().focus().setTextAlign("left").run()}
+              disabled={disabled || !editor}
+            />
+            <ToolbarButton
+              label="Center"
+              active={editor?.isActive({ textAlign: "center" })}
+              onClick={() => editor?.chain().focus().setTextAlign("center").run()}
+              disabled={disabled || !editor}
+            />
+            <ToolbarButton
+              label="Right"
+              active={editor?.isActive({ textAlign: "right" })}
+              onClick={() => editor?.chain().focus().setTextAlign("right").run()}
+              disabled={disabled || !editor}
+            />
+          </> : null}
           <ToolbarButton
             label="Bullets"
             active={editor?.isActive("bulletList")}
             onClick={() => editor?.chain().focus().toggleBulletList().run()}
             disabled={disabled || !editor}
           />
-          <ToolbarButton
+          {toolbarMode === "full" ? <ToolbarButton
             label="Numbered"
             active={editor?.isActive("orderedList")}
             onClick={() => editor?.chain().focus().toggleOrderedList().run()}
             disabled={disabled || !editor}
-          />
+          /> : null}
           <ToolbarButton
             label="Undo"
             onClick={() => editor?.chain().focus().undo().run()}
             disabled={disabled || !editor}
           />
-          <ToolbarButton
+          {toolbarMode === "full" ? <ToolbarButton
             label="Redo"
             onClick={() => editor?.chain().focus().redo().run()}
             disabled={disabled || !editor}
-          />
+          /> : null}
           <ToolbarButton
             label="Table"
             active={editor?.isActive("table")}
             onClick={() => editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
             disabled={disabled || !editor}
           />
-          <ToolbarButton
+          {toolbarMode === "full" ? <ToolbarButton
             label="+ Row"
             onClick={() => editor?.chain().focus().addRowAfter().run()}
             disabled={disabled || !editor}
-          />
-          <ToolbarButton
+          /> : null}
+          {toolbarMode === "full" ? <ToolbarButton
             label="+ Col"
             onClick={() => editor?.chain().focus().addColumnAfter().run()}
             disabled={disabled || !editor}
-          />
-          <ToolbarButton
+          /> : null}
+          {toolbarMode === "full" ? <ToolbarButton
             label="Del table"
             onClick={() => editor?.chain().focus().deleteTable().run()}
             disabled={disabled || !editor}
-          />
+          /> : null}
           <ToolbarButton
             label="Image"
             onClick={() => imageInputRef.current?.click()}
             disabled={disabled || !editor}
           />
-          <ToolbarButton
+          {toolbarMode === "full" ? <ToolbarButton
             label="Img L"
             onClick={() => editor?.chain().focus().setImageAlignment("left").run()}
             disabled={disabled || !editor || !editor.isActive("image")}
-          />
-          <ToolbarButton
+          /> : null}
+          {toolbarMode === "full" ? <ToolbarButton
             label="Img C"
             onClick={() => editor?.chain().focus().setImageAlignment("center").run()}
             disabled={disabled || !editor || !editor.isActive("image")}
-          />
-          <ToolbarButton
+          /> : null}
+          {toolbarMode === "full" ? <ToolbarButton
             label="Img R"
             onClick={() => editor?.chain().focus().setImageAlignment("right").run()}
             disabled={disabled || !editor || !editor.isActive("image")}
-          />
-          <ToolbarButton
+          /> : null}
+          {toolbarMode === "full" ? <ToolbarButton
             label="50%"
             onClick={() => editor?.chain().focus().setImageWidth("50%").run()}
             disabled={disabled || !editor || !editor.isActive("image")}
-          />
-          <ToolbarButton
+          /> : null}
+          {toolbarMode === "full" ? <ToolbarButton
             label="75%"
             onClick={() => editor?.chain().focus().setImageWidth("75%").run()}
             disabled={disabled || !editor || !editor.isActive("image")}
-          />
-          <ToolbarButton
+          /> : null}
+          {toolbarMode === "full" ? <ToolbarButton
             label="100%"
             onClick={() => editor?.chain().focus().setImageWidth("100%").run()}
             disabled={disabled || !editor || !editor.isActive("image")}
-          />
-          <ToolbarButton
+          /> : null}
+          {toolbarMode === "full" ? <ToolbarButton
             label="Caption"
             onClick={() => editor?.chain().focus().insertImageCaption().run()}
             disabled={disabled || !editor}
-          />
-          <ToolbarButton
+          /> : null}
+          {toolbarMode === "full" ? <ToolbarButton
             label="Page break"
             onClick={() => editor?.chain().focus().insertPageBreak().run()}
             disabled={disabled || !editor}
-          />
+          /> : null}
+          {toolbarMode === "scan-report" ? (
+            <details className="editor-toolbar-more">
+              <summary aria-label="More report formatting tools">More</summary>
+              <div className="editor-toolbar-more__panel">
+                <select
+                  value={activeFontSize}
+                  onChange={(event) => editor?.chain().focus().setFontSize(event.target.value).run()}
+                  disabled={disabled || !editor}
+                  aria-label={`${label} font size`}
+                >
+                  {fontSizeOptions.map((size) => (
+                    <option key={size} value={size}>{size}</option>
+                  ))}
+                </select>
+                <label className="editor-color-control">
+                  <span>Text colour</span>
+                  <input
+                    type="color"
+                    value={activeTextColor}
+                    list="editor-text-colors"
+                    onChange={(event) => editor?.chain().focus().setColor(event.target.value).run()}
+                    disabled={disabled || !editor}
+                    aria-label={`${label} text color`}
+                  />
+                </label>
+                <label className="editor-color-control">
+                  <span>Highlight</span>
+                  <input
+                    type="color"
+                    value={activeHighlightColor}
+                    list="editor-highlight-colors"
+                    onChange={(event) => editor?.chain().focus().setHighlight({ color: event.target.value }).run()}
+                    disabled={disabled || !editor}
+                    aria-label={`${label} highlight color`}
+                  />
+                </label>
+                <ToolbarButton
+                  label="Numbered list"
+                  active={editor?.isActive("orderedList")}
+                  onClick={() => editor?.chain().focus().toggleOrderedList().run()}
+                  disabled={disabled || !editor}
+                />
+                <ToolbarButton
+                  label="Redo"
+                  onClick={() => editor?.chain().focus().redo().run()}
+                  disabled={disabled || !editor}
+                />
+                <ToolbarButton
+                  label="Add table row"
+                  onClick={() => editor?.chain().focus().addRowAfter().run()}
+                  disabled={disabled || !editor}
+                />
+                <ToolbarButton
+                  label="Add table column"
+                  onClick={() => editor?.chain().focus().addColumnAfter().run()}
+                  disabled={disabled || !editor}
+                />
+                <ToolbarButton
+                  label="Delete table"
+                  onClick={() => editor?.chain().focus().deleteTable().run()}
+                  disabled={disabled || !editor}
+                />
+                <ToolbarButton
+                  label="Align image left"
+                  onClick={() => editor?.chain().focus().setImageAlignment("left").run()}
+                  disabled={disabled || !editor || !editor.isActive("image")}
+                />
+                <ToolbarButton
+                  label="Align image center"
+                  onClick={() => editor?.chain().focus().setImageAlignment("center").run()}
+                  disabled={disabled || !editor || !editor.isActive("image")}
+                />
+                <ToolbarButton
+                  label="Align image right"
+                  onClick={() => editor?.chain().focus().setImageAlignment("right").run()}
+                  disabled={disabled || !editor || !editor.isActive("image")}
+                />
+                <ToolbarButton
+                  label="Image width 50%"
+                  onClick={() => editor?.chain().focus().setImageWidth("50%").run()}
+                  disabled={disabled || !editor || !editor.isActive("image")}
+                />
+                <ToolbarButton
+                  label="Image width 75%"
+                  onClick={() => editor?.chain().focus().setImageWidth("75%").run()}
+                  disabled={disabled || !editor || !editor.isActive("image")}
+                />
+                <ToolbarButton
+                  label="Image width 100%"
+                  onClick={() => editor?.chain().focus().setImageWidth("100%").run()}
+                  disabled={disabled || !editor || !editor.isActive("image")}
+                />
+                <ToolbarButton
+                  label="Add image caption"
+                  onClick={() => editor?.chain().focus().insertImageCaption().run()}
+                  disabled={disabled || !editor}
+                />
+                <ToolbarButton
+                  label="Insert page break"
+                  onClick={() => editor?.chain().focus().insertPageBreak().run()}
+                  disabled={disabled || !editor}
+                />
+              </div>
+            </details>
+          ) : null}
         </div>
         <div className="rich-text-editor__viewport">
           <EditorContent editor={editor} />
         </div>
+        {toolbarMode === "scan-report" ? (
+          <div className="rich-text-editor__attachments" aria-live="polite">
+            <div className="rich-text-editor__attachments-heading">
+              <strong>Images: {attachedImageNames.length} attached</strong>
+              <button
+                type="button"
+                className="ghost-action small"
+                onClick={() => imageInputRef.current?.click()}
+                disabled={disabled || !editor}
+              >
+                Add image
+              </button>
+            </div>
+            {attachedImageNames.length > 0 ? (
+              <ul aria-label="Attached report images">
+                {attachedImageNames.map((name, index) => (
+                  <li key={`${name}-${index}`}>{name}</li>
+                ))}
+              </ul>
+            ) : (
+              <span className="muted-copy">No images attached.</span>
+            )}
+          </div>
+        ) : null}
       </div>
     </div>
   );
