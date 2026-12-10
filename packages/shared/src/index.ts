@@ -116,6 +116,10 @@ export const patientInputSchema = z.object({
   photoPath: z.string().optional(),
 });
 
+export const patientDeletionInputSchema = z.object({
+  reason: z.string().trim().min(3).max(500),
+});
+
 export const referralDoctorInputSchema = z.object({
   fullName: z.string().min(3),
   phone: z.string().optional().default(""),

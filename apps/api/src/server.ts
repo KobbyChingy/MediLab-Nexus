@@ -9,6 +9,8 @@ import {
   PayerType,
   PaymentResponsibility,
   prisma,
+  type Prisma,
+  type PrismaClient,
 } from "@medilab/db";
 import {
   adminUserInputSchema,
@@ -27,6 +29,7 @@ import {
   notificationInputSchema,
   ownProfileInputSchema,
   orderInputSchema,
+  patientDeletionInputSchema,
   patientInputSchema,
   patientReferralUpdateInputSchema,
   paymentInputSchema,
@@ -1257,8 +1260,9 @@ async function recordDeleteDispatchEvent(
   entityType: string,
   entityId: string,
   payload: unknown,
+  client: PrismaClient | Prisma.TransactionClient = prisma,
 ) {
-  await prisma.syncEvent.create({
+  await client.syncEvent.create({
     data: {
       entityType,
       entityId,
@@ -2748,6 +2752,69 @@ app.get("/api/admin/overview", async (request, reply) => {
   return buildAdminOverview(request.actor);
 });
 
+app.get("/api/admin/audit-logs", async (request, reply) => {
+  if (!request.actor.authenticated) {
+    return unauthorized(reply);
+  }
+  if (!hasCapability(request.actor, "admin:view")) {
+    return deny(reply, "admin:view");
+  }
+
+  const { startDate, endDate } = request.query as {
+    startDate?: string;
+    endDate?: string;
+  };
+  const isCalendarDate = (value: unknown): value is string => {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(value)) {
+      return false;
+    }
+    const parsedDate = new Date(`${value}T00:00:00.000Z`);
+    return (
+      !Number.isNaN(parsedDate.getTime()) &&
+      parsedDate.toISOString().slice(0, 10) === value
+    );
+  };
+
+  if (
+    !isCalendarDate(startDate) ||
+    !isCalendarDate(endDate) ||
+    startDate > endDate
+  ) {
+    return reply.code(400).send({
+      message: "Choose a valid audit-log start and end date.",
+    });
+  }
+
+  const endDateExclusive = new Date(`${endDate}T00:00:00.000Z`);
+  endDateExclusive.setUTCDate(endDateExclusive.getUTCDate() + 1);
+  const auditTrail = await prisma.auditLog.findMany({
+    where: {
+      createdAt: {
+        gte: new Date(`${startDate}T00:00:00.000Z`),
+        lt: endDateExclusive,
+      },
+    },
+    orderBy: { createdAt: "desc" },
+    select: {
+      action: true,
+      entityType: true,
+      traceCode: true,
+      actorRole: true,
+      createdAt: true,
+      summary: true,
+    },
+  });
+
+  return auditTrail.map((entry) => ({
+    action: entry.action,
+    entityType: entry.entityType,
+    traceCode: entry.traceCode,
+    role: entry.actorRole,
+    createdAt: entry.createdAt.toISOString(),
+    summary: entry.summary,
+  }));
+});
+
 app.get(
   "/api/admin/attendance",
   async (request, reply): Promise<AttendanceWorkspacePayload | unknown> => {
@@ -3783,6 +3850,13 @@ app.delete("/api/patients/:id", async (request, reply) => {
   if (!hasCapability(request.actor, "patient:delete")) {
     return deny(reply, "patient:delete");
   }
+  const deletionInput = patientDeletionInputSchema.safeParse(request.body);
+  if (!deletionInput.success) {
+    return reply.code(400).send({
+      message: "Enter a deletion reason of at least 3 characters.",
+    });
+  }
+  const { reason } = deletionInput.data;
 
   const { id } = request.params as { id: string };
   const existing = await prisma.patient.findFirst({
@@ -3860,21 +3934,26 @@ app.delete("/api/patients/:id", async (request, reply) => {
     }
 
     await tx.patient.delete({ where: { id: existing.id } });
+    await recordAudit(tx, request.actor, {
+      action: "PATIENT_DELETED",
+      entityType: "Patient",
+      entityId: existing.id,
+      traceCode: existing.traceCode,
+      summary: `Patient ${existing.traceCode} deleted. Reason: ${reason}`,
+      payload: {
+        ...serializePatient(existing),
+        deletionReason: reason,
+        deletedOrderCount: orderIds.length,
+        deletedInvoiceCount: invoiceIds.length,
+      },
+    });
+    await recordDeleteDispatchEvent(
+      "Patient",
+      existing.id,
+      existing,
+      tx,
+    );
   });
-
-  await recordAudit(prisma, request.actor, {
-    action: "PATIENT_DELETED",
-    entityType: "Patient",
-    entityId: existing.id,
-    traceCode: existing.traceCode,
-    summary: `Patient ${existing.traceCode} deleted with linked workflow records removed`,
-    payload: {
-      ...serializePatient(existing),
-      deletedOrderCount: orderIds.length,
-      deletedInvoiceCount: invoiceIds.length,
-    },
-  });
-  await recordDeleteDispatchEvent("Patient", existing.id, existing);
 
   return reply.code(204).send();
 });
@@ -3886,6 +3965,13 @@ app.delete("/api/patients", async (request, reply) => {
   if (!hasCapability(request.actor, "patient:delete_all")) {
     return deny(reply, "patient:delete_all");
   }
+  const deletionInput = patientDeletionInputSchema.safeParse(request.body);
+  if (!deletionInput.success) {
+    return reply.code(400).send({
+      message: "Enter a deletion reason of at least 3 characters.",
+    });
+  }
+  const { reason } = deletionInput.data;
 
   const patientsToDelete = await prisma.patient.findMany({
     where: { facilityId: request.actor.facilityId },
@@ -3974,14 +4060,16 @@ app.delete("/api/patients", async (request, reply) => {
     }
 
     await tx.patient.deleteMany({ where: { id: { in: patientIds } } });
-  });
-
-  await recordAudit(prisma, request.actor, {
-    action: "PATIENTS_PURGED",
-    entityType: "Patient",
-    entityId: request.actor.facilityId,
-    summary: `Deleted ${patientsToDelete.length} patient record(s) from the facility workspace`,
-    payload: { traceCodes: patientsToDelete.map((patient) => patient.traceCode) },
+    await recordAudit(tx, request.actor, {
+      action: "PATIENTS_PURGED",
+      entityType: "Patient",
+      entityId: request.actor.facilityId,
+      summary: `Deleted ${patientsToDelete.length} patient record(s) from the facility workspace. Reason: ${reason}`,
+      payload: {
+        traceCodes: patientsToDelete.map((patient) => patient.traceCode),
+        deletionReason: reason,
+      },
+    });
   });
 
   await Promise.all(

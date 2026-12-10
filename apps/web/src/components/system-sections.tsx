@@ -1178,9 +1178,22 @@ export function SystemAlertsSection(props: {
 
 export function SystemAuditLogsSection(props: {
   auditTrail: AdminOverviewPayload["auditTrail"];
+  dateRange: { startDate: string; endDate: string };
+  setDateRange: Dispatch<
+    SetStateAction<{ startDate: string; endDate: string }>
+  >;
+  isLoading: boolean;
+  error: string;
   formatDate: (value?: string | null) => string;
 }) {
-  const { auditTrail, formatDate } = props;
+  const {
+    auditTrail,
+    dateRange,
+    setDateRange,
+    isLoading,
+    error,
+    formatDate,
+  } = props;
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedRole, setSelectedRole] = useState<"ALL" | string>("ALL");
 
@@ -1244,6 +1257,47 @@ export function SystemAuditLogsSection(props: {
             <p>Track all significant system activities.</p>
           </div>
         </div>
+        <div className="inline-form-grid two-up">
+          <label>
+            <span>From date</span>
+            <input
+              type="date"
+              max={dateRange.endDate}
+              required
+              value={dateRange.startDate}
+              onChange={(event) => {
+                const startDate = event.target.value || dateRange.startDate;
+                setDateRange((current) => ({
+                  startDate,
+                  endDate:
+                    startDate > current.endDate ? startDate : current.endDate,
+                }));
+              }}
+            />
+          </label>
+          <label>
+            <span>To date</span>
+            <input
+              type="date"
+              min={dateRange.startDate}
+              required
+              value={dateRange.endDate}
+              onChange={(event) => {
+                const endDate = event.target.value || dateRange.endDate;
+                setDateRange((current) => ({
+                  startDate:
+                    endDate < current.startDate ? endDate : current.startDate,
+                  endDate,
+                }));
+              }}
+            />
+          </label>
+        </div>
+        {error ? (
+          <div className="inline-status-panel" role="alert">
+            {error}
+          </div>
+        ) : null}
         <div className="audit-log-toolbar audit-match-toolbar">
           <label className="audit-log-search audit-match-search">
             <span>Search activity</span>
@@ -1291,7 +1345,9 @@ export function SystemAuditLogsSection(props: {
         </div>
         {filteredAuditTrail.length === 0 ? (
           <div className="chart-empty audit-log-empty-state">
-            No audit events match the current filters.
+            {isLoading
+              ? "Loading audit events..."
+              : "No audit events match the current filters."}
           </div>
         ) : (
           <div className="audit-log-table-shell compact-scroll audit-log-list audit-match-table-shell">

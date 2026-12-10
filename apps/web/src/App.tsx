@@ -3123,6 +3123,16 @@ export default function App() {
   const [adminOverview, setAdminOverview] = useState<AdminOverviewPayload>(
     fallbackAdminOverview,
   );
+  const [auditLogRange, setAuditLogRange] = useState<CustomDateRange>(() => {
+    const today = buildCurrentDateInputValue();
+    return { startDate: today, endDate: today };
+  });
+  const [auditLogEntries, setAuditLogEntries] = useState<
+    AdminOverviewPayload["auditTrail"]
+  >([]);
+  const [auditLogsLoading, setAuditLogsLoading] = useState(false);
+  const [auditLogsError, setAuditLogsError] = useState("");
+  const [auditLogRefreshKey, setAuditLogRefreshKey] = useState(0);
   const [workflow, setWorkflow] = useState<WorkflowPayload>(emptyWorkflow);
   const [selectedDateWorkflow, setSelectedDateWorkflow] =
     useState<SelectedDateWorkflowPayload>({
@@ -4015,11 +4025,13 @@ export default function App() {
     const handleWorkflowRefresh = () => {
       void loadOperationalData();
       void loadSelectedDateWorkflow();
+      setAuditLogRefreshKey((current) => current + 1);
     };
     const handleStorageWorkflowRefresh = (event: StorageEvent) => {
       if (event.key === "medilab-workflow-refresh") {
         void loadOperationalData();
         void loadSelectedDateWorkflow();
+        setAuditLogRefreshKey((current) => current + 1);
       }
     };
 
@@ -4047,6 +4059,59 @@ export default function App() {
     analyticsRange,
     analyticsCustomDateRange.startDate,
     analyticsCustomDateRange.endDate,
+  ]);
+
+  useEffect(() => {
+    if (
+      !authSession ||
+      !authSession.user.allowedActions.includes("admin:view")
+    ) {
+      setAuditLogEntries([]);
+      setAuditLogsLoading(false);
+      setAuditLogsError("");
+      return;
+    }
+
+    let active = true;
+    const query = new URLSearchParams({
+      startDate: auditLogRange.startDate,
+      endDate: auditLogRange.endDate,
+    });
+    setAuditLogEntries([]);
+    setAuditLogsLoading(true);
+    setAuditLogsError("");
+
+    void requestJson<AdminOverviewPayload["auditTrail"]>(
+      `/admin/audit-logs?${query.toString()}`,
+    )
+      .then((entries) => {
+        if (active) {
+          setAuditLogEntries(entries);
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setAuditLogsError(
+            error instanceof Error
+              ? error.message
+              : "Audit logs could not be loaded.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setAuditLogsLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    authSession?.user.id,
+    auditLogRange.startDate,
+    auditLogRange.endDate,
+    auditLogRefreshKey,
   ]);
 
   useEffect(() => {
@@ -5891,6 +5956,18 @@ export default function App() {
       return;
     }
 
+    const reasonInput = window.prompt(
+      `Why is patient ${selectedPatient.traceCode} being deleted?`,
+    );
+    if (reasonInput === null) {
+      return;
+    }
+    const reason = reasonInput.trim();
+    if (reason.length < 3 || reason.length > 500) {
+      setStatusText("Enter a deletion reason between 3 and 500 characters.");
+      return;
+    }
+
     patientDeleteInFlightRef.current = true;
     setIsDeletingPatient(true);
     setStatusText("Deleting patient...");
@@ -5898,6 +5975,7 @@ export default function App() {
     try {
       await requestJson(`/patients/${selectedPatient.id}`, {
         method: "DELETE",
+        body: JSON.stringify({ reason }),
       });
       setPatients((current) =>
         current.filter((patient) => patient.id !== selectedPatient.id),
@@ -5949,11 +6027,24 @@ export default function App() {
       return;
     }
 
+    const reasonInput = window.prompt(
+      "Why are all patient records being deleted?",
+    );
+    if (reasonInput === null) {
+      return;
+    }
+    const reason = reasonInput.trim();
+    if (reason.length < 3 || reason.length > 500) {
+      setStatusText("Enter a deletion reason between 3 and 500 characters.");
+      return;
+    }
+
     try {
       const result = await requestJson<{ deletedPatients: number }>(
         "/patients",
         {
           method: "DELETE",
+          body: JSON.stringify({ reason }),
         },
       );
       setPatients([]);
@@ -5977,7 +6068,7 @@ export default function App() {
         orderId: "",
         traceCode: "",
       }));
-      await loadOperationalData();
+      triggerWorkflowRefresh("patient");
       setStatusText(`Deleted ${result.deletedPatients} patient record(s)`);
     } catch (error) {
       setStatusText(
@@ -14726,7 +14817,11 @@ export default function App() {
 
   const auditLogsSection = (
     <SystemAuditLogsSection
-      auditTrail={adminOverview.auditTrail}
+      auditTrail={auditLogEntries}
+      dateRange={auditLogRange}
+      setDateRange={setAuditLogRange}
+      isLoading={auditLogsLoading}
+      error={auditLogsError}
       formatDate={formatDate}
     />
   );

@@ -672,6 +672,7 @@ model AuditLog {
   @@index([entityType, entityId])
   @@index([traceCode, createdAt])
   @@index([actorRole, createdAt])
+  @@index([createdAt])
 }
 
 model BackupSnapshot {
