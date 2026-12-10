@@ -3191,6 +3191,10 @@ export default function App() {
   const [scannedSample, setScannedSample] = useState<SampleRecord | null>(null);
   const [selectedBackupId, setSelectedBackupId] = useState("");
   const [statusText, setStatusText] = useState("Ready to connect");
+  const [isSubmittingPatient, setIsSubmittingPatient] = useState(false);
+  const patientSubmitInFlightRef = useRef(false);
+  const [isDeletingPatient, setIsDeletingPatient] = useState(false);
+  const patientDeleteInFlightRef = useRef(false);
   const [patientForm, setPatientForm] = useState<PatientIntakeFormState>({
     firstName: "",
     lastName: "",
@@ -3383,6 +3387,8 @@ export default function App() {
   const [refundPatientQuery, setRefundPatientQuery] = useState("");
   const [refundPatientId, setRefundPatientId] = useState("");
   const [patientRecordsQuery, setPatientRecordsQuery] = useState("");
+  const [patientRecordsVisibleCount, setPatientRecordsVisibleCount] =
+    useState(100);
   const [patientRecordsDateRange, setPatientRecordsDateRange] = useState({
     startDate: buildCurrentDateInputValue(),
     endDate: buildCurrentDateInputValue(),
@@ -3634,13 +3640,20 @@ export default function App() {
     return (await response.json()) as T;
   }
 
-  function triggerWorkflowRefresh(kind: "patient" | "order" | "report" | "system" = "system") {
+  function triggerWorkflowRefresh(
+    kind: "patient" | "order" | "report" | "system" = "system",
+    refreshCurrentTab = true,
+  ) {
     if (typeof window === "undefined") {
       return;
     }
 
     const payload = { kind, at: Date.now() };
-    window.dispatchEvent(new CustomEvent("medilab-workflow-refresh", { detail: payload }));
+    if (refreshCurrentTab) {
+      window.dispatchEvent(
+        new CustomEvent("medilab-workflow-refresh", { detail: payload }),
+      );
+    }
 
     try {
       if ("BroadcastChannel" in window) {
@@ -3918,22 +3931,6 @@ export default function App() {
     }
 
     setStatusText(`Connected as ${authSession.user.displayName}`);
-  }
-
-  async function refreshRegistrationWorkspaceData() {
-    if (!authSession) {
-      return;
-    }
-
-    const [patientList, workflowPayload] = await Promise.all([
-      requestJson<PatientRecord[]>("/patients"),
-      requestJson<WorkflowPayload>("/workflow"),
-    ]);
-
-    startTransition(() => {
-      setPatients(patientList);
-      setWorkflow(workflowPayload);
-    });
   }
 
   async function loadExpenseWorkspace() {
@@ -4478,18 +4475,13 @@ export default function App() {
   }, [patientRecordDetailOpen, selectedPatient, selectedPatientReports]);
   const filteredPatientRecords = useMemo(() => {
     const query = patientRecordsQuery.trim();
-    const rankedPatients = [...patients].sort(
-      (left, right) =>
-        new Date(right.createdAt).getTime() -
-        new Date(left.createdAt).getTime(),
-    );
     const startDate =
       patientRecordsDateRange.startDate || buildCurrentDateInputValue();
     const endDate = patientRecordsDateRange.endDate || startDate;
     const dayStart = new Date(`${startDate}T00:00:00`);
     const dayEnd = new Date(`${endDate}T23:59:59.999`);
 
-    const dateFilteredPatients = rankedPatients.filter((patient) => {
+    const dateFilteredPatients = patients.filter((patient) => {
       const createdAt = new Date(patient.createdAt);
       return createdAt >= dayStart && createdAt <= dayEnd;
     });
@@ -4506,6 +4498,10 @@ export default function App() {
       );
     });
   }, [patientRecordsDateRange, patientRecordsQuery, patientTestsById, patients]);
+  const visiblePatientRecords = filteredPatientRecords.slice(
+    0,
+    patientRecordsVisibleCount,
+  );
   const refundPatientMatches = useMemo(() => {
     const query = refundPatientQuery.trim().toLowerCase();
     const sortedPatients = [...patients].sort((left, right) =>
@@ -5879,6 +5875,9 @@ export default function App() {
   }
 
   async function handleDeletePatient() {
+    if (patientDeleteInFlightRef.current) {
+      return;
+    }
     if (!selectedPatient) {
       setStatusText("Choose a patient record before deleting it");
       return;
@@ -5891,6 +5890,10 @@ export default function App() {
     ) {
       return;
     }
+
+    patientDeleteInFlightRef.current = true;
+    setIsDeletingPatient(true);
+    setStatusText("Deleting patient...");
 
     try {
       await requestJson(`/patients/${selectedPatient.id}`, {
@@ -5917,7 +5920,8 @@ export default function App() {
         traceCode:
           current.patientId === selectedPatient.id ? "" : current.traceCode,
       }));
-      await loadOperationalData();
+      setPatientRecordDetailOpen(false);
+      triggerWorkflowRefresh("patient");
       setStatusText(`Deleted patient ${selectedPatient.traceCode}`);
     } catch (error) {
       setStatusText(
@@ -5925,6 +5929,9 @@ export default function App() {
           ? error.message
           : "Patient record could not be deleted right now",
       );
+    } finally {
+      patientDeleteInFlightRef.current = false;
+      setIsDeletingPatient(false);
     }
   }
 
@@ -6042,6 +6049,9 @@ export default function App() {
 
   async function handlePatientSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (patientSubmitInFlightRef.current) {
+      return;
+    }
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const submitAction =
       submitter instanceof HTMLButtonElement ? submitter.value : "";
@@ -6082,6 +6092,10 @@ export default function App() {
       setStatusText("Referral amount must be zero or higher");
       return;
     }
+
+    patientSubmitInFlightRef.current = true;
+    setIsSubmittingPatient(true);
+    setStatusText("Saving patient...");
 
     try {
       const created = await requestJson<PatientRecord>("/patients", {
@@ -6187,8 +6201,7 @@ export default function App() {
         }
       }
 
-      triggerWorkflowRefresh("patient");
-      await refreshRegistrationWorkspaceData();
+      triggerWorkflowRefresh("patient", registrationItemIds.length > 0);
       openPatient(created);
       setPatientForm(buildPatientDraft());
       setPatientReferralAmount("");
@@ -6220,6 +6233,9 @@ export default function App() {
           ? error.message
           : "Patient registration failed. Verify server connectivity and try again.",
       );
+    } finally {
+      patientSubmitInFlightRef.current = false;
+      setIsSubmittingPatient(false);
     }
   }
 
@@ -9260,14 +9276,20 @@ export default function App() {
       <div className="inline-form-grid two-up">
         <CalendarRangePicker
           value={patientRecordsDateRange}
-          onChange={setPatientRecordsDateRange}
+          onChange={(range) => {
+            setPatientRecordsDateRange(range);
+            setPatientRecordsVisibleCount(100);
+          }}
           label="Record date range"
         />
         <label>
           <span>Search patient records</span>
           <input
             value={patientRecordsQuery}
-            onChange={(event) => setPatientRecordsQuery(event.target.value)}
+            onChange={(event) => {
+              setPatientRecordsQuery(event.target.value);
+              setPatientRecordsVisibleCount(100);
+            }}
             placeholder="Search by trace code, patient name, phone, or ordered test"
           />
         </label>
@@ -9301,7 +9323,7 @@ export default function App() {
             <small>Try a trace code, patient name, or test name</small>
           </div>
         ) : null}
-        {filteredPatientRecords.map((patient) => {
+        {visiblePatientRecords.map((patient) => {
           const patientTests = patientTestsById.get(patient.id) ?? [];
 
           return (
@@ -9327,6 +9349,21 @@ export default function App() {
           );
         })}
       </div>
+      {filteredPatientRecords.length > visiblePatientRecords.length ? (
+        <div className="inline-actions bordered-top">
+          <button
+            type="button"
+            className="ghost-action small"
+            onClick={() =>
+              setPatientRecordsVisibleCount((current) => current + 100)
+            }
+          >
+            Show more patient records (
+            {filteredPatientRecords.length - visiblePatientRecords.length}{" "}
+            remaining)
+          </button>
+        </div>
+      ) : null}
       {selectedPatient && patientRecordDetailOpen ? (
         <div
           className="patient-record-overlay"
@@ -9384,7 +9421,14 @@ export default function App() {
                 ) : null}
                 <button type="button" className="primary-action" onClick={handlePrintPatientRecord}>Print record</button>
                 {canDeletePatients ? (
-                  <button type="button" className="ghost-action danger" onClick={() => void handleDeletePatient()}>Delete</button>
+                  <button
+                    type="button"
+                    className="ghost-action danger"
+                    onClick={() => void handleDeletePatient()}
+                    disabled={isDeletingPatient}
+                  >
+                    {isDeletingPatient ? "Deleting..." : "Delete"}
+                  </button>
                 ) : null}
               </div>
             </section>
@@ -9580,8 +9624,9 @@ export default function App() {
                     type="button"
                     className="ghost-action small"
                     onClick={() => void handleDeletePatient()}
+                    disabled={isDeletingPatient}
                   >
-                    Delete patient
+                    {isDeletingPatient ? "Deleting..." : "Delete patient"}
                   </button>
                 ) : null}
                 <button
@@ -10407,6 +10452,7 @@ export default function App() {
                     : "print-receipt"
                 }
                 disabled={
+                  isSubmittingPatient ||
                   registrationItemIds.length === 0 ||
                   !canManageFinance ||
                   (intakePayment.method !== "EMPLOYEE_DISCOUNT" &&
@@ -10421,8 +10467,9 @@ export default function App() {
                 type="submit"
                 className="intake-secondary-action"
                 value="register-only"
+                disabled={isSubmittingPatient}
               >
-                Register only
+                {isSubmittingPatient ? "Saving..." : "Register only"}
               </button>
               {!canManageFinance ? (
                 <p className="section-note">

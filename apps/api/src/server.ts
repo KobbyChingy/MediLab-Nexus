@@ -3805,18 +3805,18 @@ app.delete("/api/patients/:id", async (request, reply) => {
   }
 
   const patientIds = [existing.id];
-  const orderIds = (
-    await prisma.diagnosticOrder.findMany({
+  const [patientOrders, patientInvoices] = await Promise.all([
+    prisma.diagnosticOrder.findMany({
       where: { patientId: existing.id },
       select: { id: true },
-    })
-  ).map((order) => order.id);
-  const invoiceIds = (
-    await prisma.invoice.findMany({
+    }),
+    prisma.invoice.findMany({
       where: { patientId: existing.id },
       select: { id: true },
-    })
-  ).map((invoice) => invoice.id);
+    }),
+  ]);
+  const orderIds = patientOrders.map((order) => order.id);
+  const invoiceIds = patientInvoices.map((invoice) => invoice.id);
   const orderItemIds = orderIds.length
     ? (
         await prisma.orderItem.findMany({
@@ -3919,18 +3919,18 @@ app.delete("/api/patients", async (request, reply) => {
   }
 
   const patientIds = patientsToDelete.map((patient) => patient.id);
-  const orderIds = (
-    await prisma.diagnosticOrder.findMany({
+  const [patientOrders, patientInvoices] = await Promise.all([
+    prisma.diagnosticOrder.findMany({
       where: { patientId: { in: patientIds } },
       select: { id: true },
-    })
-  ).map((order) => order.id);
-  const invoiceIds = (
-    await prisma.invoice.findMany({
+    }),
+    prisma.invoice.findMany({
       where: { patientId: { in: patientIds } },
       select: { id: true },
-    })
-  ).map((invoice) => invoice.id);
+    }),
+  ]);
+  const orderIds = patientOrders.map((order) => order.id);
+  const invoiceIds = patientInvoices.map((invoice) => invoice.id);
   const orderItemIds = orderIds.length
     ? (
         await prisma.orderItem.findMany({
