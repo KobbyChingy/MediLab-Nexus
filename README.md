@@ -69,7 +69,8 @@ The web app reads `VITE_API_BASE`, and local Vite proxying reads `VITE_DEV_API_P
 The Scan Reports workspace redesign is disabled in local development unless
 `VITE_REPORT_WORKSPACE_REDESIGN=true` is set. Production builds enable it by
 default for roles with report-writing access; set
-`VITE_REPORT_WORKSPACE_REDESIGN=false` to roll back to the existing screen.
+`VITE_REPORT_WORKSPACE_REDESIGN=legacy` in the production build environment
+to roll back to the existing screen.
 The current redesign covers Scan Reports; Lab Reports remain on the existing
 screen pending their separately reviewed phase.
 
