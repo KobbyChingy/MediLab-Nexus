@@ -6214,7 +6214,9 @@ export default function App() {
       summary: reportForm.summary.trim() || reportForm.title.trim(),
       findings,
       impression: "",
-      imagePaths: reportWorkspaceRedesignEnabled && currentRole === "SONOGRAPHER"
+      imagePaths: reportWorkspaceRedesignEnabled &&
+        !isLabReportWorkspace &&
+        canWriteReports
         ? Array.from(
             findings.matchAll(/<img\b[^>]*\balt=["']([^"']*)["'][^>]*>/giu),
             (match) => match[1]?.trim() ?? "",
@@ -11140,7 +11142,7 @@ export default function App() {
 
   const scanReportsSection =
     reportWorkspaceRedesignEnabled &&
-    currentRole === "SONOGRAPHER" &&
+    canWriteReports &&
     !isLabReportWorkspace ? (
     <section className="report-workspace-shell" aria-label="Scan report workspace">
       <aside className="report-workspace-queue surface-card">
