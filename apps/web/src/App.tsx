@@ -540,9 +540,7 @@ function parseEchoWorksheetState(value: string) {
 const apiBase = import.meta.env.VITE_API_BASE ?? "/api";
 const reportWorkspaceRedesignFlag = import.meta.env.VITE_REPORT_WORKSPACE_REDESIGN;
 const reportWorkspaceRedesignEnabled =
-  import.meta.env.PROD
-    ? reportWorkspaceRedesignFlag !== "legacy"
-    : reportWorkspaceRedesignFlag === "true";
+  import.meta.env.PROD || reportWorkspaceRedesignFlag === "true";
 
 const analyticsRangeLabels: Record<FinanceAnalyticsPayload["range"], string> = {
   TODAY: "Today",
