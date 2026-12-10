@@ -5920,3 +5920,128 @@ input[type="checkbox"] {
     width: 100%;
   }
 }
+
+.lab-report-review-notice {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--warning);
+  border-radius: 0.65rem;
+  color: var(--text);
+  background: var(--surface-muted);
+}
+
+.lab-report-review-notice strong,
+.lab-report-placeholder {
+  color: var(--warning);
+}
+
+.lab-report-section-card {
+  display: grid;
+  gap: 0.9rem;
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+  background: var(--surface-strong);
+}
+
+.lab-report-test-sections {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.lab-report-section-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.lab-report-section-header h3,
+.lab-report-section-header p {
+  margin: 0;
+}
+
+.lab-report-section-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(9rem, 1fr));
+  gap: 0.65rem;
+  min-width: min(25rem, 100%);
+}
+
+.lab-report-section-controls label,
+.lab-report-field-grid label,
+.lab-report-description-field {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.lab-report-section-controls select,
+.lab-report-field-grid input,
+.lab-report-field-grid select,
+.lab-report-description-field textarea,
+.lab-report-results-table input,
+.lab-report-results-table select {
+  width: 100%;
+  min-width: 7rem;
+  min-height: 2.75rem;
+}
+
+.lab-report-section-card button {
+  min-height: 2.75rem;
+}
+
+.lab-report-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.lab-report-description-field textarea {
+  resize: vertical;
+}
+
+.lab-report-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.lab-report-results-table {
+  width: 100%;
+  min-width: 44rem;
+  border-collapse: collapse;
+}
+
+.lab-report-results-table th,
+.lab-report-results-table td {
+  padding: 0.4rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.lab-report-results-table th {
+  font-size: 0.8rem;
+}
+
+.lab-report-placeholder {
+  margin: 0;
+}
+
+.lab-report-culture-fields {
+  display: grid;
+  gap: 0.8rem;
+}
+
+@media (max-width: 720px) {
+  .lab-report-section-header {
+    display: grid;
+  }
+
+  .lab-report-section-controls,
+  .lab-report-field-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

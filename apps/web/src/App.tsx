@@ -147,6 +147,44 @@ type EchoWorksheetState = {
   conclusion: string;
 };
 
+const labResultTemplateTypes = [
+  "NUMERIC_PANEL",
+  "SINGLE_VALUE",
+  "QUALITATIVE",
+  "BLOOD_GROUP",
+  "DESCRIPTIVE",
+  "CULTURE_SENSITIVITY",
+] as const;
+
+type LabResultTemplateType = (typeof labResultTemplateTypes)[number];
+
+type LabAnalyteDraft = {
+  analyte: string;
+  result: string;
+  unit: string;
+  referenceRange: string;
+  flag: string;
+};
+
+type LabSensitivityDraft = {
+  antibiotic: string;
+  interpretation: string;
+};
+
+type LabReportSectionDraft = {
+  testName: string;
+  templateType: LabResultTemplateType | "";
+  status: "Pending" | "Done";
+  values: Record<string, string>;
+  analyteRows: LabAnalyteDraft[];
+  sensitivityRows: LabSensitivityDraft[];
+};
+
+type LabReportDraftContent = {
+  sections: LabReportSectionDraft[];
+  narrative: string;
+};
+
 type NavKey =
   | "dashboard"
   | "patients"
@@ -1767,6 +1805,161 @@ function escapeEditorHtml(value: string) {
     .replace(/'/gu, "&#39;");
 }
 
+const labResultTemplateTypeLabels: Record<LabResultTemplateType, string> = {
+  NUMERIC_PANEL: "Numeric panel",
+  SINGLE_VALUE: "Single value",
+  QUALITATIVE: "Qualitative",
+  BLOOD_GROUP: "Blood group",
+  DESCRIPTIVE: "Descriptive",
+  CULTURE_SENSITIVITY: "Culture and sensitivity",
+};
+
+function createLabReportSections(testNames: string[]): LabReportSectionDraft[] {
+  return testNames.map((testName) => ({
+    testName,
+    templateType: "",
+    status: "Pending",
+    values: {},
+    analyteRows: [
+      { analyte: "", result: "", unit: "", referenceRange: "", flag: "" },
+    ],
+    sensitivityRows: [{ antibiotic: "", interpretation: "" }],
+  }));
+}
+
+function isLabReportSectionDraft(value: unknown): value is LabReportSectionDraft {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const section = value as Partial<LabReportSectionDraft>;
+  const valuesAreStrings =
+    section.values !== null &&
+    typeof section.values === "object" &&
+    Object.values(section.values).every(
+      (fieldValue) => typeof fieldValue === "string",
+    );
+  const analyteRowsAreValid =
+    Array.isArray(section.analyteRows) &&
+    section.analyteRows.every(
+      (row) =>
+        row !== null &&
+        typeof row === "object" &&
+        ["analyte", "result", "unit", "referenceRange", "flag"].every(
+          (field) => typeof (row as Record<string, unknown>)[field] === "string",
+        ),
+    );
+  const sensitivityRowsAreValid =
+    Array.isArray(section.sensitivityRows) &&
+    section.sensitivityRows.every(
+      (row) =>
+        row !== null &&
+        typeof row === "object" &&
+        ["antibiotic", "interpretation"].every(
+          (field) => typeof (row as Record<string, unknown>)[field] === "string",
+        ),
+    );
+  return (
+    typeof section.testName === "string" &&
+    (section.templateType === "" ||
+      labResultTemplateTypes.includes(section.templateType as LabResultTemplateType)) &&
+    (section.status === "Pending" || section.status === "Done") &&
+    valuesAreStrings &&
+    analyteRowsAreValid &&
+    sensitivityRowsAreValid
+  );
+}
+
+function serializeLabReportFindings(
+  sections: LabReportSectionDraft[],
+  narrative: string,
+) {
+  const sectionHtml = sections
+    .map((section) => {
+      const data = escapeEditorHtml(
+        encodeURIComponent(JSON.stringify(section)),
+      );
+      const typeLabel = section.templateType
+        ? labResultTemplateTypeLabels[section.templateType]
+        : "TODO: Select a template type";
+      let resultsHtml =
+        "<p>TODO: Clinician review required. Confirm this test's field definitions before clinical use.</p>";
+
+      if (section.templateType === "NUMERIC_PANEL") {
+        resultsHtml = `<table><thead><tr><th>Analyte</th><th>Result</th><th>Unit</th><th>Reference range</th><th>Flag</th></tr></thead><tbody>${section.analyteRows
+          .map(
+            (row) =>
+              `<tr><td>${escapeEditorHtml(row.analyte || "TODO: analyte")}</td><td>${escapeEditorHtml(row.result || "TODO: result")}</td><td>${escapeEditorHtml(row.unit || "TODO: unit")}</td><td>${escapeEditorHtml(row.referenceRange || "TODO: range")}</td><td>${escapeEditorHtml(row.referenceRange ? row.flag || "TODO: review flag" : "TODO: range required")}</td></tr>`,
+          )
+          .join("")}</tbody></table><p>TODO: Confirm age- and sex-specific ranges and flag rules with the clinician.</p>`;
+      } else if (section.templateType === "SINGLE_VALUE") {
+        resultsHtml = `<table><tbody><tr><th>Analyte</th><td>${escapeEditorHtml(section.values.analyte || "TODO: analyte")}</td></tr><tr><th>Result</th><td>${escapeEditorHtml(section.values.result || "TODO: result")}</td></tr><tr><th>Unit</th><td>${escapeEditorHtml(section.values.unit || "TODO: unit")}</td></tr><tr><th>Reference range</th><td>${escapeEditorHtml(section.values.referenceRange || "TODO: range")}</td></tr><tr><th>Flag</th><td>${escapeEditorHtml(section.values.referenceRange ? section.values.flag || "TODO: review flag" : "TODO: range required")}</td></tr></tbody></table><p>TODO: Confirm age-, sex-, and cycle-specific ranges with the clinician.</p>`;
+      } else if (section.templateType === "QUALITATIVE") {
+        resultsHtml = `<table><tbody><tr><th>Result</th><td>${escapeEditorHtml(section.values.result || "TODO: choose result")}</td></tr><tr><th>Additional details</th><td>${escapeEditorHtml(section.values.additionalDetails || "TODO: clinician-defined fields")}</td></tr></tbody></table><p>TODO: Confirm test-specific method, titre, species, and other fields with the clinician.</p>`;
+      } else if (section.templateType === "BLOOD_GROUP") {
+        resultsHtml = `<table><tbody><tr><th>ABO group</th><td>${escapeEditorHtml(section.values.abo || "TODO: choose ABO group")}</td></tr><tr><th>Rhesus (D)</th><td>${escapeEditorHtml(section.values.rhesus || "TODO: choose Rh(D)")}</td></tr></tbody></table><p>TODO: Confirm the laboratory's approved blood-group reporting template.</p>`;
+      } else if (section.templateType === "DESCRIPTIVE") {
+        resultsHtml = `<table><tbody><tr><th>TODO: clinician-defined findings</th><td>${escapeEditorHtml(section.values.description || "TODO: enter approved findings")}</td></tr></tbody></table><p>TODO: Replace with clinician-approved groups and option fields.</p>`;
+      } else if (section.templateType === "CULTURE_SENSITIVITY") {
+        resultsHtml = `<p>Organism: ${escapeEditorHtml(section.values.organism || "TODO: organism")}</p><p>Colony count: ${escapeEditorHtml(section.values.colonyCount || "TODO: colony count")}</p><table><thead><tr><th>Antibiotic</th><th>Interpretation</th></tr></thead><tbody>${section.sensitivityRows
+          .map(
+            (row) =>
+              `<tr><td>${escapeEditorHtml(row.antibiotic || "TODO: antibiotic")}</td><td>${escapeEditorHtml(row.interpretation || "TODO: choose interpretation")}</td></tr>`,
+          )
+          .join("")}</tbody></table><p>TODO: Confirm organism, colony-count units, antibiotic panel, and sensitivity terminology with the clinician.</p>`;
+      }
+
+      return `<section class="lab-report-result-section" data-lab-report-section="${data}"><h2>${escapeEditorHtml(section.testName)}</h2><p><strong>Template:</strong> ${escapeEditorHtml(typeLabel)} · <strong>Status:</strong> ${section.status}</p>${resultsHtml}</section>`;
+    })
+    .join("");
+  const narrativeHtml = narrative.trim()
+    ? `<section class="lab-report-narrative" data-lab-report-narrative="true"><h2>Report comment</h2>${ensureRichTextHtml(narrative)}</section>`
+    : "";
+
+  return `${sectionHtml}${narrativeHtml}`;
+}
+
+function parseLabReportFindings(
+  findings: string,
+  testNames: string[],
+): LabReportDraftContent {
+  if (typeof DOMParser === "undefined") {
+    return {
+      sections: createLabReportSections(testNames),
+      narrative: ensureRichTextHtml(findings),
+    };
+  }
+
+  const parsed = new DOMParser().parseFromString(findings, "text/html");
+  const sections = Array.from(
+    parsed.querySelectorAll<HTMLElement>("[data-lab-report-section]"),
+  ).flatMap((element) => {
+    const encoded = element.dataset.labReportSection;
+    if (!encoded) {
+      return [];
+    }
+
+    try {
+      const section: unknown = JSON.parse(decodeURIComponent(encoded));
+      return isLabReportSectionDraft(section) ? [section] : [];
+    } catch {
+      return [];
+    }
+  });
+  const narrativeSection = parsed.querySelector<HTMLElement>(
+    "[data-lab-report-narrative]",
+  );
+
+  return {
+    sections:
+      sections.length > 0 ? sections : createLabReportSections(testNames),
+    narrative: narrativeSection
+      ? narrativeSection.innerHTML
+      : sections.length > 0
+        ? ""
+        : ensureRichTextHtml(findings),
+  };
+}
+
 function plainTextToRichHtml(value: string) {
   const normalized = normalizeImportedTemplateText(value);
   if (!normalized) {
@@ -3088,6 +3281,11 @@ export default function App() {
   const [reportImagePathsText, setReportImagePathsText] = useState("");
   const [reportPatientQuery, setReportPatientQuery] = useState("");
   const [reportQueueQuery, setReportQueueQuery] = useState("");
+  const [labQueueQuery, setLabQueueQuery] = useState("");
+  const [labReportSections, setLabReportSections] = useState<
+    LabReportSectionDraft[]
+  >([]);
+  const [labReportNarrative, setLabReportNarrative] = useState("");
   const [showReportTemplateName, setShowReportTemplateName] = useState(false);
   const [qcForm, setQcForm] = useState({
     module: "Laboratory",
@@ -4759,6 +4957,19 @@ export default function App() {
       }),
     [scanReportOrderIds, workflow.orders, workflow.reports],
   );
+  const labReportQueueOrders = useMemo(
+    () =>
+      workflow.orders.filter((order) => {
+        if (!labReportOrderIds.has(order.id)) {
+          return false;
+        }
+        const existingReport = workflow.reports.find(
+          (report) => report.orderId === order.id,
+        );
+        return !existingReport || existingReport.status !== "RELEASED";
+      }),
+    [labReportOrderIds, workflow.orders, workflow.reports],
+  );
   const filteredReportPatients = useMemo(() => {
     const normalizedQuery = reportPatientQuery.trim().toLowerCase();
     const reportPatientIds = new Set(
@@ -6116,6 +6327,71 @@ export default function App() {
     }
   }
 
+  function syncLabReportDraft(
+    sections: LabReportSectionDraft[],
+    narrative: string,
+  ) {
+    setLabReportSections(sections);
+    setLabReportNarrative(narrative);
+    setReportForm((current) => ({
+      ...current,
+      findings: serializeLabReportFindings(sections, narrative),
+    }));
+  }
+
+  function updateLabReportSection(
+    sectionIndex: number,
+    update: (section: LabReportSectionDraft) => LabReportSectionDraft,
+  ) {
+    const nextSections = labReportSections.map((section, index) =>
+      index === sectionIndex ? update(section) : section,
+    );
+    syncLabReportDraft(nextSections, labReportNarrative);
+  }
+
+  function updateLabReportValue(
+    sectionIndex: number,
+    field: string,
+    value: string,
+  ) {
+    updateLabReportSection(sectionIndex, (section) => ({
+      ...section,
+      values: { ...section.values, [field]: value },
+    }));
+  }
+
+  function updateLabAnalyteRow(
+    sectionIndex: number,
+    rowIndex: number,
+    field: keyof LabAnalyteDraft,
+    value: string,
+  ) {
+    updateLabReportSection(sectionIndex, (section) => ({
+      ...section,
+      analyteRows: section.analyteRows.map((row, index) =>
+        index === rowIndex ? { ...row, [field]: value } : row,
+      ),
+    }));
+  }
+
+  function updateLabSensitivityRow(
+    sectionIndex: number,
+    rowIndex: number,
+    field: keyof LabSensitivityDraft,
+    value: string,
+  ) {
+    updateLabReportSection(sectionIndex, (section) => ({
+      ...section,
+      sensitivityRows: section.sensitivityRows.map((row, index) =>
+        index === rowIndex ? { ...row, [field]: value } : row,
+      ),
+    }));
+  }
+
+  function updateLabReportNarrative(value: string) {
+    syncLabReportDraft(labReportSections, value);
+  }
+
   async function handleReportSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const payload = buildPreparedReportPayload();
@@ -6151,6 +6427,8 @@ export default function App() {
         criticalFlag: false,
         imagePaths: [],
       });
+      setLabReportSections([]);
+      setLabReportNarrative("");
       setEditingReportId("");
       setSelectedReportTemplateId("");
       setReportTemplateName("");
@@ -6446,16 +6724,27 @@ export default function App() {
   async function handleEditSavedReport(reportId: string) {
     try {
       const report = await requestJson<SavedReportPayload>(`/reports/${reportId}`);
+      const isLabReport = report.templateKind === "LAB_STANDARD";
+      const labDraft = isLabReport
+        ? parseLabReportFindings(
+            ensureRichTextHtml(report.findings),
+            workflow.orders.find((order) => order.id === report.orderId)?.items ?? [],
+          )
+        : null;
       setEditingReportId(report.id);
       setSelectedPatientId(report.patientId);
       setReportPatientQuery(`${report.patientTraceCode} · ${report.patientName}`);
+      setLabReportSections(labDraft?.sections ?? []);
+      setLabReportNarrative(labDraft?.narrative ?? "");
       setReportForm({
         patientId: report.patientId,
         orderId: report.orderId,
         title: report.title,
         medicalHistory: report.medicalHistory,
         summary: report.summary,
-        findings: ensureRichTextHtml(report.findings),
+        findings: labDraft
+          ? serializeLabReportFindings(labDraft.sections, labDraft.narrative)
+          : ensureRichTextHtml(report.findings),
         impression: report.impression,
         signedBy: report.signedBy || actorName,
         status: report.status,
@@ -6553,15 +6842,30 @@ export default function App() {
       const narrativeDocumentHtml = importedDocumentHtml.trim()
         ? ensureRichTextHtml(importedDocumentHtml)
         : fallbackDocumentHtml;
+      const importedLabDraft = isLabReportWorkspace
+        ? parseLabReportFindings(
+            narrativeDocumentHtml,
+            selectedReportOrder?.items ?? [],
+          )
+        : null;
 
       setReportForm((current) => ({
         ...current,
         title: parsed.title || stripFileExtension(file.name) || current.title,
         medicalHistory: "",
         summary: parsed.summary || current.summary,
-        findings: narrativeDocumentHtml,
+        findings: importedLabDraft
+          ? serializeLabReportFindings(
+              importedLabDraft.sections,
+              importedLabDraft.narrative,
+            )
+          : narrativeDocumentHtml,
         impression: "",
       }));
+      if (importedLabDraft) {
+        setLabReportSections(importedLabDraft.sections);
+        setLabReportNarrative(importedLabDraft.narrative);
+      }
       setUltrasoundReportAssist((current) => ({
         ...current,
         recommendation: parsed.recommendation || current.recommendation,
@@ -14422,13 +14726,861 @@ export default function App() {
     />
   );
 
+  const labReportsSection =
+    reportWorkspaceRedesignEnabled &&
+    canWriteReports &&
+    isLabReportWorkspace ? (
+      <section
+        className="report-workspace-shell lab-report-workspace-shell"
+        aria-label="Lab report workspace"
+      >
+        <aside className="report-workspace-queue surface-card">
+          <label>
+            <span>Search waiting lab reports</span>
+            <input
+              type="search"
+              value={labQueueQuery}
+              onChange={(event) => setLabQueueQuery(event.target.value)}
+              placeholder="Name, trace code, or test"
+            />
+          </label>
+          <p className="report-workspace-queue-count">
+            Waiting for a report ({labReportQueueOrders.length})
+          </p>
+          <div
+            className="report-workspace-queue-list"
+            role="group"
+            aria-label="Waiting lab reports"
+          >
+            {labReportQueueOrders
+              .filter((order) => {
+                const searchText = [
+                  order.patientName,
+                  order.patientTraceCode,
+                  ...order.items,
+                ]
+                  .join(" ")
+                  .toLowerCase();
+                const query = labQueueQuery.trim().toLowerCase();
+                return !query || searchText.includes(query);
+              })
+              .map((order) => {
+                const patient = patients.find(
+                  (entry) => entry.id === order.patientId,
+                );
+                if (!patient) {
+                  return null;
+                }
+                const serviceName = order.items.join(", ") || "Lab tests";
+                const isSelected = order.id === reportForm.orderId;
+                return (
+                  <button
+                    key={order.id}
+                    type="button"
+                    className={`report-workspace-queue-item${isSelected ? " is-selected" : ""}`}
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      const existingReport = workflow.reports.find(
+                        (report) => report.orderId === order.id,
+                      );
+                      if (existingReport) {
+                        void handleEditSavedReport(existingReport.id);
+                        return;
+                      }
+
+                      const sections = createLabReportSections(order.items);
+                      setSelectedPatientId(patient.id);
+                      setReportPatientQuery(
+                        `${patient.traceCode} · ${patient.firstName} ${patient.lastName}`,
+                      );
+                      setEditingReportId("");
+                      setSelectedReportTemplateId("");
+                      setReportTemplateName("");
+                      setShowReportTemplateName(false);
+                      setReportImagePathsText("");
+                      setUltrasoundReportAssist(
+                        defaultUltrasoundReportAssistState,
+                      );
+                      setLabReportSections(sections);
+                      setLabReportNarrative("");
+                      setReportForm((current) => ({
+                        ...current,
+                        patientId: patient.id,
+                        orderId: order.id,
+                        title: `${serviceName} Lab Report`,
+                        medicalHistory: "",
+                        summary: serviceName,
+                        findings: serializeLabReportFindings(sections, ""),
+                        impression: "",
+                        signedBy: actorName,
+                        status: "DRAFT",
+                        templateKind: "LAB_STANDARD",
+                        criticalFlag: false,
+                        imagePaths: [],
+                      }));
+                    }}
+                  >
+                    <strong>{order.patientName}</strong>
+                    <span>{order.patientTraceCode} · {serviceName}</span>
+                  </button>
+                );
+              })}
+            {labReportQueueOrders.length === 0 ? (
+              <p className="report-workspace-empty">
+                No lab reports are waiting.
+              </p>
+            ) : null}
+          </div>
+        </aside>
+
+        <article className="report-workspace-editor surface-card">
+          {selectedReportOrder && selectedReportPatient ? (
+            <form
+              className="report-workspace-form"
+              onSubmit={handleReportSubmit}
+            >
+              <header className="report-workspace-header">
+                <div>
+                  <h2>
+                    {selectedReportPatient.firstName}{" "}
+                    {selectedReportPatient.middleName ?? ""}{" "}
+                    {selectedReportPatient.lastName}
+                  </h2>
+                  <p>
+                    {selectedReportPatient.traceCode} ·{" "}
+                    {selectedReportPatient.gender || "Sex not recorded"} ·{" "}
+                    {formatPatientAge(selectedReportPatient.dateOfBirth)} ·{" "}
+                    {selectedReportOrder.items.join(", ") || "Lab tests"}
+                  </p>
+                </div>
+                <ol
+                  className="report-workflow-steps"
+                  aria-label="Report workflow status"
+                >
+                  {reportStatuses.map((status) => (
+                    <li
+                      key={status}
+                      className={
+                        reportForm.status === status ? "is-current" : undefined
+                      }
+                      aria-current={
+                        reportForm.status === status ? "step" : undefined
+                      }
+                    >
+                      {formatStatusLabel(status)}
+                    </li>
+                  ))}
+                </ol>
+              </header>
+
+              <div className="report-workspace-template-row">
+                <label>
+                  <span>Template</span>
+                  <select
+                    value={selectedReportTemplateId}
+                    onChange={(event) => {
+                      const templateId = event.target.value;
+                      setSelectedReportTemplateId(templateId);
+                      const template = visibleSavedReportTemplates.find(
+                        (entry) => entry.id === templateId,
+                      );
+                      if (template) {
+                        const draft = parseLabReportFindings(
+                          template.findings,
+                          selectedReportOrder.items,
+                        );
+                        applyReportTemplate(template);
+                        syncLabReportDraft(draft.sections, draft.narrative);
+                      }
+                    }}
+                    disabled={!canWriteReports}
+                  >
+                    <option value="">Choose a saved template</option>
+                    {visibleSavedReportTemplates.map((template) => (
+                      <option key={template.id} value={template.id}>
+                        {template.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <details className="report-template-options">
+                  <summary>Template options</summary>
+                  <div className="report-template-options-menu">
+                    <button
+                      type="button"
+                      onClick={() => setShowReportTemplateName(true)}
+                      disabled={!canWriteReports}
+                    >
+                      Save as template
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => reportTemplateFileInputRef.current?.click()}
+                      disabled={!canWriteReports}
+                    >
+                      Import Word or PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleExportCurrentTemplateDocument()}
+                      disabled={!canWriteReports}
+                    >
+                      Export DOCX
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteReportTemplate()}
+                      disabled={
+                        !canWriteReports || !selectedSavedReportTemplate
+                      }
+                    >
+                      Delete template
+                    </button>
+                  </div>
+                </details>
+                <input
+                  ref={reportTemplateFileInputRef}
+                  type="file"
+                  accept=".pdf,.docx,.html,.htm,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/html,text/plain"
+                  className="sr-only"
+                  onChange={(event) =>
+                    void handleImportReportTemplateFile(event)
+                  }
+                  disabled={!canWriteReports}
+                />
+              </div>
+
+              {showReportTemplateName ? (
+                <div className="report-template-name-row">
+                  <label>
+                    <span>Template name</span>
+                    <input
+                      value={reportTemplateName}
+                      onChange={(event) =>
+                        setReportTemplateName(event.target.value)
+                      }
+                      autoFocus
+                      disabled={!canWriteReports}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="primary-action"
+                    onClick={() => void handleSaveReportTemplate()}
+                    disabled={!canWriteReports}
+                  >
+                    Save template
+                  </button>
+                </div>
+              ) : null}
+
+              <div className="lab-report-review-notice" role="note">
+                <strong>Clinician review required</strong>
+                <span>
+                  These are TODO placeholders. Use the lab's approved analyte
+                  fields and reference ranges before clinical release. No
+                  patient reference ranges are configured in the system.
+                </span>
+              </div>
+
+              <div className="lab-report-test-sections">
+                {labReportSections.map((section, sectionIndex) => (
+                  <article
+                    className="lab-report-section-card"
+                    key={`${section.testName}-${sectionIndex}`}
+                  >
+                    <header className="lab-report-section-header">
+                      <div>
+                        <p className="eyebrow">
+                          Ordered test {sectionIndex + 1}
+                        </p>
+                        <h3>{section.testName}</h3>
+                      </div>
+                      <div className="lab-report-section-controls">
+                        <label>
+                          <span>Template type</span>
+                          <select
+                            value={section.templateType}
+                            onChange={(event) =>
+                              updateLabReportSection(
+                                sectionIndex,
+                                (current) => ({
+                                  ...current,
+                                  templateType: event.target
+                                    .value as LabResultTemplateType | "",
+                                }),
+                              )
+                            }
+                            disabled={!canWriteReports}
+                          >
+                            <option value="">Choose type</option>
+                            {labResultTemplateTypes.map((templateType) => (
+                              <option key={templateType} value={templateType}>
+                                {labResultTemplateTypeLabels[templateType]}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          <span>Section status</span>
+                          <select
+                            value={section.status}
+                            onChange={(event) =>
+                              updateLabReportSection(
+                                sectionIndex,
+                                (current) => ({
+                                  ...current,
+                                  status: event.target.value as
+                                    | "Pending"
+                                    | "Done",
+                                }),
+                              )
+                            }
+                            disabled={!canWriteReports}
+                          >
+                            <option value="Pending">Pending</option>
+                            <option value="Done">Done</option>
+                          </select>
+                        </label>
+                      </div>
+                    </header>
+
+                    {!section.templateType ? (
+                      <p className="lab-report-placeholder">
+                        TODO clinician review: choose the correct test layout
+                        and supply its approved field definitions.
+                      </p>
+                    ) : null}
+
+                    {section.templateType === "NUMERIC_PANEL" ? (
+                      <div className="lab-report-table-wrap">
+                        <table className="lab-report-results-table">
+                          <thead>
+                            <tr>
+                              <th>Analyte (TODO)</th>
+                              <th>Result (TODO)</th>
+                              <th>Unit (TODO)</th>
+                              <th>Reference range (TODO)</th>
+                              <th>Flag (TODO)</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {section.analyteRows.map((row, rowIndex) => (
+                              <tr key={`${sectionIndex}-analyte-${rowIndex}`}>
+                                <td>
+                                  <input
+                                    aria-label={`Analyte for ${section.testName}, row ${rowIndex + 1}`}
+                                    value={row.analyte}
+                                    onChange={(event) =>
+                                      updateLabAnalyteRow(
+                                        sectionIndex,
+                                        rowIndex,
+                                        "analyte",
+                                        event.target.value,
+                                      )
+                                    }
+                                    placeholder="Clinician-defined analyte"
+                                    disabled={!canWriteReports}
+                                  />
+                                </td>
+                                <td>
+                                  <input
+                                    type="number"
+                                    step="any"
+                                    aria-label={`Numeric result for ${section.testName}, row ${rowIndex + 1}`}
+                                    value={row.result}
+                                    onChange={(event) =>
+                                      updateLabAnalyteRow(
+                                        sectionIndex,
+                                        rowIndex,
+                                        "result",
+                                        event.target.value,
+                                      )
+                                    }
+                                    placeholder="TODO"
+                                    disabled={!canWriteReports}
+                                  />
+                                </td>
+                                <td>
+                                  <input
+                                    aria-label={`Unit for ${section.testName}, row ${rowIndex + 1}`}
+                                    value={row.unit}
+                                    onChange={(event) =>
+                                      updateLabAnalyteRow(
+                                        sectionIndex,
+                                        rowIndex,
+                                        "unit",
+                                        event.target.value,
+                                      )
+                                    }
+                                    placeholder="TODO"
+                                    disabled={!canWriteReports}
+                                  />
+                                </td>
+                                <td>
+                                  <input
+                                    aria-label={`Reference range for ${section.testName}, row ${rowIndex + 1}`}
+                                    value={row.referenceRange}
+                                    onChange={(event) =>
+                                      updateLabAnalyteRow(
+                                        sectionIndex,
+                                        rowIndex,
+                                        "referenceRange",
+                                        event.target.value,
+                                      )
+                                    }
+                                    placeholder="TODO: clinician-approved range"
+                                    disabled={!canWriteReports}
+                                  />
+                                </td>
+                                <td>
+                                  <select
+                                    aria-label={`Result flag for ${section.testName}, row ${rowIndex + 1}`}
+                                    value={row.flag}
+                                    onChange={(event) =>
+                                      updateLabAnalyteRow(
+                                        sectionIndex,
+                                        rowIndex,
+                                        "flag",
+                                        event.target.value,
+                                      )
+                                    }
+                                    disabled={
+                                      !canWriteReports ||
+                                      !row.referenceRange.trim()
+                                    }
+                                  >
+                                    <option value="">No flag</option>
+                                    <option value="Low">Low</option>
+                                    <option value="Normal">Normal</option>
+                                    <option value="High">High</option>
+                                  </select>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                        <button
+                          type="button"
+                          className="ghost-action small"
+                          onClick={() =>
+                            updateLabReportSection(
+                              sectionIndex,
+                              (current) => ({
+                                ...current,
+                                analyteRows: [
+                                  ...current.analyteRows,
+                                  {
+                                    analyte: "",
+                                    result: "",
+                                    unit: "",
+                                    referenceRange: "",
+                                    flag: "",
+                                  },
+                                ],
+                              }),
+                            )
+                          }
+                          disabled={!canWriteReports}
+                        >
+                          Add analyte row
+                        </button>
+                      </div>
+                    ) : null}
+
+                    {section.templateType === "SINGLE_VALUE" ? (
+                      <div className="lab-report-field-grid">
+                        <label>
+                          <span>Analyte (TODO)</span>
+                          <input
+                            value={section.values.analyte ?? ""}
+                            onChange={(event) =>
+                              updateLabReportValue(
+                                sectionIndex,
+                                "analyte",
+                                event.target.value,
+                              )
+                            }
+                            placeholder="Clinician-defined analyte"
+                            disabled={!canWriteReports}
+                          />
+                        </label>
+                        <label>
+                          <span>Numeric result (TODO)</span>
+                          <input
+                            type="number"
+                            step="any"
+                            value={section.values.result ?? ""}
+                            onChange={(event) =>
+                              updateLabReportValue(
+                                sectionIndex,
+                                "result",
+                                event.target.value,
+                              )
+                            }
+                            placeholder="TODO"
+                            disabled={!canWriteReports}
+                          />
+                        </label>
+                        <label>
+                          <span>Unit (TODO)</span>
+                          <input
+                            value={section.values.unit ?? ""}
+                            onChange={(event) =>
+                              updateLabReportValue(
+                                sectionIndex,
+                                "unit",
+                                event.target.value,
+                              )
+                            }
+                            placeholder="TODO"
+                            disabled={!canWriteReports}
+                          />
+                        </label>
+                        <label>
+                          <span>Reference range (TODO)</span>
+                          <input
+                            value={section.values.referenceRange ?? ""}
+                            onChange={(event) =>
+                              updateLabReportValue(
+                                sectionIndex,
+                                "referenceRange",
+                                event.target.value,
+                              )
+                            }
+                            placeholder="TODO: clinician-approved range"
+                            disabled={!canWriteReports}
+                          />
+                        </label>
+                        <label>
+                          <span>Flag (TODO)</span>
+                          <select
+                            value={section.values.flag ?? ""}
+                            onChange={(event) =>
+                              updateLabReportValue(
+                                sectionIndex,
+                                "flag",
+                                event.target.value,
+                              )
+                            }
+                            disabled={
+                              !canWriteReports ||
+                              !(section.values.referenceRange ?? "").trim()
+                            }
+                          >
+                            <option value="">No flag</option>
+                            <option value="Low">Low</option>
+                            <option value="Normal">Normal</option>
+                            <option value="High">High</option>
+                          </select>
+                        </label>
+                      </div>
+                    ) : null}
+
+                    {section.templateType === "QUALITATIVE" ? (
+                      <div className="lab-report-field-grid">
+                        <label>
+                          <span>Qualitative result</span>
+                          <select
+                            value={section.values.result ?? ""}
+                            onChange={(event) =>
+                              updateLabReportValue(
+                                sectionIndex,
+                                "result",
+                                event.target.value,
+                              )
+                            }
+                            disabled={!canWriteReports}
+                          >
+                            <option value="">Choose result</option>
+                            <option value="Positive">Positive</option>
+                            <option value="Negative">Negative</option>
+                            <option value="Reactive">Reactive</option>
+                            <option value="Non-reactive">Non-reactive</option>
+                          </select>
+                        </label>
+                        <label>
+                          <span>Additional details (TODO)</span>
+                          <input
+                            value={section.values.additionalDetails ?? ""}
+                            onChange={(event) =>
+                              updateLabReportValue(
+                                sectionIndex,
+                                "additionalDetails",
+                                event.target.value,
+                              )
+                            }
+                            placeholder="TODO: method, titre, species, or other approved field"
+                            disabled={!canWriteReports}
+                          />
+                        </label>
+                      </div>
+                    ) : null}
+
+                    {section.templateType === "BLOOD_GROUP" ? (
+                      <div className="lab-report-field-grid">
+                        <label>
+                          <span>ABO group</span>
+                          <select
+                            value={section.values.abo ?? ""}
+                            onChange={(event) =>
+                              updateLabReportValue(
+                                sectionIndex,
+                                "abo",
+                                event.target.value,
+                              )
+                            }
+                            disabled={!canWriteReports}
+                          >
+                            <option value="">Choose ABO group</option>
+                            <option value="A">A</option>
+                            <option value="B">B</option>
+                            <option value="AB">AB</option>
+                            <option value="O">O</option>
+                          </select>
+                        </label>
+                        <label>
+                          <span>Rhesus (D)</span>
+                          <select
+                            value={section.values.rhesus ?? ""}
+                            onChange={(event) =>
+                              updateLabReportValue(
+                                sectionIndex,
+                                "rhesus",
+                                event.target.value,
+                              )
+                            }
+                            disabled={!canWriteReports}
+                          >
+                            <option value="">Choose Rh(D)</option>
+                            <option value="Positive">Positive</option>
+                            <option value="Negative">Negative</option>
+                          </select>
+                        </label>
+                      </div>
+                    ) : null}
+
+                    {section.templateType === "DESCRIPTIVE" ? (
+                      <label className="lab-report-description-field">
+                        <span>Findings (TODO: clinician-defined fields)</span>
+                        <textarea
+                          rows={4}
+                          value={section.values.description ?? ""}
+                          onChange={(event) =>
+                            updateLabReportValue(
+                              sectionIndex,
+                              "description",
+                              event.target.value,
+                            )
+                          }
+                          placeholder="TODO: enter clinician-approved findings fields"
+                          disabled={!canWriteReports}
+                        />
+                      </label>
+                    ) : null}
+
+                    {section.templateType === "CULTURE_SENSITIVITY" ? (
+                      <div className="lab-report-culture-fields">
+                        <div className="lab-report-field-grid">
+                          <label>
+                            <span>Organism (TODO)</span>
+                            <input
+                              value={section.values.organism ?? ""}
+                              onChange={(event) =>
+                                updateLabReportValue(
+                                  sectionIndex,
+                                  "organism",
+                                  event.target.value,
+                                )
+                              }
+                              placeholder="Clinician-defined organism"
+                              disabled={!canWriteReports}
+                            />
+                          </label>
+                          <label>
+                            <span>Colony count (TODO)</span>
+                            <input
+                              value={section.values.colonyCount ?? ""}
+                              onChange={(event) =>
+                                updateLabReportValue(
+                                  sectionIndex,
+                                  "colonyCount",
+                                  event.target.value,
+                                )
+                              }
+                              placeholder="TODO: approved units/format"
+                              disabled={!canWriteReports}
+                            />
+                          </label>
+                        </div>
+                        <div className="lab-report-table-wrap">
+                          <table className="lab-report-results-table">
+                            <thead>
+                              <tr>
+                                <th>Antibiotic (TODO)</th>
+                                <th>Interpretation</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {section.sensitivityRows.map((row, rowIndex) => (
+                                <tr
+                                  key={`${sectionIndex}-antibiotic-${rowIndex}`}
+                                >
+                                  <td>
+                                    <input
+                                      aria-label={`Antibiotic for ${section.testName}, row ${rowIndex + 1}`}
+                                      value={row.antibiotic}
+                                      onChange={(event) =>
+                                        updateLabSensitivityRow(
+                                          sectionIndex,
+                                          rowIndex,
+                                          "antibiotic",
+                                          event.target.value,
+                                        )
+                                      }
+                                      placeholder="Clinician-defined antibiotic"
+                                      disabled={!canWriteReports}
+                                    />
+                                  </td>
+                                  <td>
+                                    <select
+                                      aria-label={`Sensitivity interpretation for ${section.testName}, row ${rowIndex + 1}`}
+                                      value={row.interpretation}
+                                      onChange={(event) =>
+                                        updateLabSensitivityRow(
+                                          sectionIndex,
+                                          rowIndex,
+                                          "interpretation",
+                                          event.target.value,
+                                        )
+                                      }
+                                      disabled={!canWriteReports}
+                                    >
+                                      <option value="">Choose result</option>
+                                      <option value="Sensitive">
+                                        Sensitive
+                                      </option>
+                                      <option value="Intermediate">
+                                        Intermediate
+                                      </option>
+                                      <option value="Resistant">
+                                        Resistant
+                                      </option>
+                                    </select>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                          <button
+                            type="button"
+                            className="ghost-action small"
+                            onClick={() =>
+                              updateLabReportSection(
+                                sectionIndex,
+                                (current) => ({
+                                  ...current,
+                                  sensitivityRows: [
+                                    ...current.sensitivityRows,
+                                    { antibiotic: "", interpretation: "" },
+                                  ],
+                                }),
+                              )
+                            }
+                            disabled={!canWriteReports}
+                          >
+                            Add antibiotic row
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </article>
+                ))}
+              </div>
+
+              <Suspense
+                fallback={<RichTextEditorFallback label="Report comment" />}
+              >
+                <RichTextEditor
+                  label="Report comment"
+                  value={labReportNarrative}
+                  onChange={updateLabReportNarrative}
+                  placeholder="Optional comment for this laboratory report."
+                  disabled={!canWriteReports}
+                  documentMode
+                />
+              </Suspense>
+
+              <footer className="report-workspace-footer">
+                <div className="report-workspace-footer-meta">
+                  <label className="inline-toggle">
+                    <input
+                      type="checkbox"
+                      checked={reportForm.criticalFlag}
+                      onChange={(event) =>
+                        setReportForm((current) => ({
+                          ...current,
+                          criticalFlag: event.target.checked,
+                        }))
+                      }
+                      disabled={!canWriteReports}
+                    />
+                    <span>Critical result, notify clinician</span>
+                  </label>
+                  <span className="report-signed-by">
+                    Signed by <strong>{actorName}</strong>
+                  </span>
+                </div>
+                <div className="report-workspace-actions">
+                  <button
+                    type="button"
+                    className="ghost-action"
+                    onClick={() => void handlePreviewDraftReport()}
+                    disabled={!canWriteReports}
+                  >
+                    Preview
+                  </button>
+                  <button
+                    type="submit"
+                    value="DRAFT"
+                    className="ghost-action"
+                    disabled={!canWriteReports}
+                  >
+                    Save draft
+                  </button>
+                  <button
+                    type="submit"
+                    value="IN_REVIEW"
+                    className="primary-action"
+                    disabled={!canWriteReports}
+                  >
+                    Send for review
+                  </button>
+                </div>
+              </footer>
+            </form>
+          ) : (
+            <div className="report-workspace-empty-state">
+              <h2>Select a patient</h2>
+              <p>
+                Choose a waiting lab report to load its ordered tests and begin
+                reporting.
+              </p>
+            </div>
+          )}
+        </article>
+      </section>
+    ) : (
+      scanReportsSection
+    );
+
   const sectionMap: Record<NavKey, React.ReactNode> = {
     dashboard: dashboardSection,
     patients: patientSection,
     patientRecords: patientRecordsSection,
     tracking: trackingSection,
     sonography: sonographySection,
-    labReports: scanReportsSection,
+    labReports: labReportsSection,
     scanReports: scanReportsSection,
     inventory: inventorySection,
     billing: billingSection,
