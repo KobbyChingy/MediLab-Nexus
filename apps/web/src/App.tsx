@@ -3205,6 +3205,8 @@ export default function App() {
   const patientSubmitInFlightRef = useRef(false);
   const [isDeletingPatient, setIsDeletingPatient] = useState(false);
   const patientDeleteInFlightRef = useRef(false);
+  const [patientDeleteDialogOpen, setPatientDeleteDialogOpen] = useState(false);
+  const [patientDeleteReason, setPatientDeleteReason] = useState("");
   const [patientForm, setPatientForm] = useState<PatientIntakeFormState>({
     firstName: "",
     lastName: "",
@@ -5939,7 +5941,16 @@ export default function App() {
     }));
   }
 
-  async function handleDeletePatient() {
+  function openPatientDeleteDialog() {
+    if (!selectedPatient || patientDeleteInFlightRef.current) {
+      return;
+    }
+
+    setPatientDeleteReason("");
+    setPatientDeleteDialogOpen(true);
+  }
+
+  async function handleDeletePatient(reasonInput: string) {
     if (patientDeleteInFlightRef.current) {
       return;
     }
@@ -5948,20 +5959,6 @@ export default function App() {
       return;
     }
 
-    if (
-      !window.confirm(
-        `Delete patient ${selectedPatient.traceCode}? This removes the patient together with linked orders, samples, reports, invoices, receipts, and queued notifications.`,
-      )
-    ) {
-      return;
-    }
-
-    const reasonInput = window.prompt(
-      `Why is patient ${selectedPatient.traceCode} being deleted?`,
-    );
-    if (reasonInput === null) {
-      return;
-    }
     const reason = reasonInput.trim();
     if (reason.length < 3 || reason.length > 500) {
       setStatusText("Enter a deletion reason between 3 and 500 characters.");
@@ -5998,6 +5995,8 @@ export default function App() {
         traceCode:
           current.patientId === selectedPatient.id ? "" : current.traceCode,
       }));
+      setPatientDeleteDialogOpen(false);
+      setPatientDeleteReason("");
       setPatientRecordDetailOpen(false);
       triggerWorkflowRefresh("patient");
       setStatusText(`Deleted patient ${selectedPatient.traceCode}`);
@@ -9515,7 +9514,7 @@ export default function App() {
                   <button
                     type="button"
                     className="ghost-action danger"
-                    onClick={() => void handleDeletePatient()}
+                    onClick={openPatientDeleteDialog}
                     disabled={isDeletingPatient}
                   >
                     {isDeletingPatient ? "Deleting..." : "Delete"}
@@ -9658,6 +9657,79 @@ export default function App() {
           </section>
         </div>
       ) : null}
+      {patientDeleteDialogOpen && selectedPatient ? (
+        <div
+          className="patient-delete-overlay"
+          onClick={() => {
+            if (!isDeletingPatient) {
+              setPatientDeleteDialogOpen(false);
+            }
+          }}
+        >
+          <section
+            className="patient-delete-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="patient-delete-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header>
+              <h2 id="patient-delete-title">Delete patient record?</h2>
+              <p>
+                Patient {selectedPatient.traceCode} and linked orders, samples,
+                reports, invoices, receipts, and queued notifications will be
+                removed.
+              </p>
+            </header>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleDeletePatient(patientDeleteReason);
+              }}
+            >
+              <label>
+                <span>Reason for deletion</span>
+                <textarea
+                  autoFocus
+                  value={patientDeleteReason}
+                  onChange={(event) =>
+                    setPatientDeleteReason(event.target.value)
+                  }
+                  placeholder="Enter the reason (3-500 characters)"
+                  minLength={3}
+                  maxLength={500}
+                  rows={4}
+                  required
+                  disabled={isDeletingPatient}
+                />
+              </label>
+              <small>
+                {patientDeleteReason.trim().length}/500 characters (minimum 3)
+              </small>
+              <div className="patient-delete-actions">
+                <button
+                  type="button"
+                  className="ghost-action"
+                  onClick={() => setPatientDeleteDialogOpen(false)}
+                  disabled={isDeletingPatient}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="ghost-action danger"
+                  disabled={
+                    isDeletingPatient ||
+                    patientDeleteReason.trim().length < 3
+                  }
+                >
+                  {isDeletingPatient ? "Deleting..." : "Confirm deletion"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      ) : null}
       <div className="bordered-top patient-history-panel">
         <div className="section-head">
           <div>
@@ -9714,7 +9786,7 @@ export default function App() {
                   <button
                     type="button"
                     className="ghost-action small"
-                    onClick={() => void handleDeletePatient()}
+                    onClick={openPatientDeleteDialog}
                     disabled={isDeletingPatient}
                   >
                     {isDeletingPatient ? "Deleting..." : "Delete patient"}
